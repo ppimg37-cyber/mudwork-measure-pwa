@@ -1,6 +1,8 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { decodeShareHash, type SharePayload } from './domain/handover';
 import { AppProvider, useAppState } from './state/AppContext';
 import { BottomNav, type NavTab } from './ui/components/BottomNav';
+import { HandoverImportDialog } from './ui/components/HandoverImportDialog';
 import { PresetsPage } from './ui/pages/PresetsPage';
 import { ProjectDetailPage } from './ui/pages/ProjectDetailPage';
 import { ProjectsPage } from './ui/pages/ProjectsPage';
@@ -52,9 +54,10 @@ class AppErrorBoundary extends React.Component<
 }
 
 function AppShell() {
-  const { isReady, projects } = useAppState();
+  const { isReady, projects, mergeShareIntoProject, importShareAsNewProject } = useAppState();
   const [activeTab, setActiveTab] = useState<NavTab>('projects');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [incomingShare, setIncomingShare] = useState<SharePayload | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -65,6 +68,32 @@ function AppShell() {
     }
     toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2600);
   }, []);
+
+  const clearShareHash = useCallback(() => {
+    if (window.location.hash.startsWith('#share=')) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isReady) return;
+    const inspectHash = async () => {
+      if (!window.location.hash.startsWith('#share=')) return;
+      const decoded = await decodeShareHash(window.location.hash);
+      if (decoded.ok) {
+        setIncomingShare(decoded.payload);
+      } else {
+        clearShareHash();
+        showToast(decoded.error);
+      }
+    };
+    void inspectHash();
+    const onHashChange = () => {
+      void inspectHash();
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [isReady, clearShareHash, showToast]);
 
   if (!isReady) {
     return (
@@ -114,6 +143,34 @@ function AppShell() {
           if (tab !== 'projects') {
             setSelectedProjectId(null);
           }
+        }}
+      />
+
+      <HandoverImportDialog
+        payload={incomingShare}
+        projects={projects}
+        onMergeIntoProject={(targetId) => {
+          if (!incomingShare) return;
+          mergeShareIntoProject(targetId, incomingShare.rooms);
+          const count = incomingShare.rooms.length;
+          setIncomingShare(null);
+          clearShareHash();
+          setSelectedProjectId(targetId);
+          setActiveTab('projects');
+          showToast(`已將 ${count} 個空間安全合併進案場！`);
+        }}
+        onCreateNewProject={() => {
+          if (!incomingShare) return;
+          const created = importShareAsNewProject(incomingShare);
+          setIncomingShare(null);
+          clearShareHash();
+          setSelectedProjectId(created.id);
+          setActiveTab('projects');
+          showToast(`已匯入為新案場：${created.name}`);
+        }}
+        onClose={() => {
+          setIncomingShare(null);
+          clearShareHash();
         }}
       />
 

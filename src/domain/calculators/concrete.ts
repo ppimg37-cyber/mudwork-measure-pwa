@@ -68,9 +68,9 @@ export function calculateConcrete(
         formulaNote: `墊高體積 ${formatNumber(volumeM3, 3)} m³ (1:3) × ${ratio.cementBags} 包/m³`,
       },
       {
-        aggregationKey: '水泥砂漿|河砂|散裝|m³',
+        aggregationKey: '水泥砂漿|沙子|散裝|m³',
         category: '水泥砂漿',
-        name: '河砂',
+        name: '沙子',
         spec: '散裝',
         rawQty: rawSand,
         displayQty: roundByStrategy(rawSand, 'ceil_0_1'),
@@ -97,9 +97,9 @@ export function calculateConcrete(
         formulaNote: `混凝土 ${formatNumber(volumeM3, 3)} m³ (1:2:4) × ${mix.cementBags} 包/m³`,
       },
       {
-        aggregationKey: '水泥砂漿|河砂|散裝|m³',
+        aggregationKey: '水泥砂漿|沙子|散裝|m³',
         category: '水泥砂漿',
-        name: '河砂',
+        name: '沙子',
         spec: '散裝',
         rawQty: rawSand,
         displayQty: roundByStrategy(rawSand, 'ceil_0_1'),

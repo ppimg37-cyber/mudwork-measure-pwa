@@ -91,9 +91,9 @@ export function calculatePlaster(
         formulaNote: `砂漿體積 ${formatNumber(volumeM3, 3)} m³ (${p.mixRatio}) × ${ratio.cementBags} 包/m³`,
       },
       {
-        aggregationKey: '水泥砂漿|河砂|散裝|m³',
+        aggregationKey: '水泥砂漿|沙子|散裝|m³',
         category: '水泥砂漿',
-        name: '河砂',
+        name: '沙子',
         spec: '散裝',
         rawQty: rawSand,
         displayQty: roundByStrategy(rawSand, 'ceil_0_1'),

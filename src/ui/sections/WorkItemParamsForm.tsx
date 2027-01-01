@@ -266,7 +266,7 @@ export function WorkItemParamsForm({
                   value={p.mortarMode}
                   onChange={(e) => update({ mortarMode: e.target.value as MortarMode })}
                 >
-                  <option value="self_mix">自拌水泥＋河砂</option>
+                  <option value="self_mix">自拌水泥＋沙子</option>
                   <option value="bagged">袋裝打底砂漿 (25kg)</option>
                 </select>
               </div>

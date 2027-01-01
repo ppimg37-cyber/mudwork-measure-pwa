@@ -207,7 +207,7 @@ describe('project material aggregator', () => {
 
     const summary = summarizeProject(project);
     const readyMix = summary.aggregatedMaterials.find((m) => m.name.includes('預拌混凝土'));
-    const sand = summary.aggregatedMaterials.find((m) => m.name.includes('河砂'));
+    const sand = summary.aggregatedMaterials.find((m) => m.name.includes('沙子'));
     expect(readyMix?.orderQty).toBeCloseTo(1.5, 4);
     expect(sand?.orderQty).toBeCloseTo(0.5, 4);
   });

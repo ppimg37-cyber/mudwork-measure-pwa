@@ -64,7 +64,7 @@ describe('five masonry calculators', () => {
     expect(res.netAreaSqm).toBeCloseTo(10, 4);
     const bricks = res.materials.find((m) => m.name.includes('紅磚'));
     const cement = res.materials.find((m) => m.name.includes('水泥'));
-    const sand = res.materials.find((m) => m.name.includes('河砂'));
+    const sand = res.materials.find((m) => m.name.includes('沙子'));
     expect(bricks?.rawQty).toBeCloseTo(714, 4);
     expect(bricks?.displayQty).toBe(714);
     expect(cement?.rawQty).toBeCloseTo(2.625, 4);
@@ -115,7 +115,7 @@ describe('five masonry calculators', () => {
     expect(res.netAreaSqm).toBeCloseTo(20, 4);
     expect(res.volumeM3).toBeCloseTo(0.315, 5);
     const cement = res.materials.find((m) => m.name.includes('水泥'));
-    const sand = res.materials.find((m) => m.name.includes('河砂'));
+    const sand = res.materials.find((m) => m.name.includes('沙子'));
     expect(cement?.rawQty).toBeCloseTo(3.15, 4);
     expect(sand?.rawQty).toBeCloseTo(0.33075, 5);
     expect(sand?.formulaNote).toContain('袋');
@@ -250,7 +250,7 @@ describe('five masonry calculators', () => {
       'cm',
     );
     const cement = self124Res.materials.find((m) => m.name.includes('水泥'));
-    const sand = self124Res.materials.find((m) => m.name.includes('河砂'));
+    const sand = self124Res.materials.find((m) => m.name.includes('沙子'));
     const gravel = self124Res.materials.find((m) => m.name.includes('碎石'));
     expect(cement?.rawQty).toBeCloseTo(0.525 * 6.5, 4);
     expect(sand?.rawQty).toBeCloseTo(0.525 * 0.45, 4);

@@ -1,4 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  mergeRoomsIntoProject,
+  rekeyRoomForMerge,
+  type SharePayload,
+} from '../domain/handover';
 import { createDefaultWorkItemParams, DEFAULT_GLOBAL_PRESETS } from '../domain/presets';
 import { applyGlobalPresetsPreservingIdentity } from '../domain/roomHelpers';
 import type {
@@ -43,6 +48,8 @@ interface AppContextValue {
     strategy: 'keep_both' | 'overwrite',
     includePresets?: boolean,
   ) => void;
+  mergeShareIntoProject: (projectId: string, incomingRooms: Room[]) => void;
+  importShareAsNewProject: (payload: SharePayload) => Project;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -299,6 +306,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [scheduleSavePresets, scheduleSaveProjects],
   );
 
+  const mergeShareIntoProject = useCallback(
+    (projectId: string, incomingRooms: Room[]) => {
+      updateProject(projectId, (prev) => mergeRoomsIntoProject(prev, incomingRooms));
+    },
+    [updateProject],
+  );
+
+  const importShareAsNewProject = useCallback(
+    (payload: SharePayload): Project => {
+      const usedNames: string[] = [];
+      const rekeyedRooms = payload.rooms.map((r) => {
+        const next = rekeyRoomForMerge(r, usedNames);
+        usedNames.push(next.name);
+        return next;
+      });
+      const proj: Project = {
+        id: generateId('proj'),
+        name: payload.projectName.trim() || '交接匯入案場',
+        siteDate: payload.siteDate || getTodayDateString(),
+        note: payload.note.trim(),
+        defaultUnit: payload.defaultUnit,
+        updatedAt: new Date().toISOString(),
+        rooms: rekeyedRooms,
+      };
+      setProjects((prev) => {
+        const next = [proj, ...prev];
+        scheduleSaveProjects(next);
+        return next;
+      });
+      return proj;
+    },
+    [scheduleSaveProjects],
+  );
+
   const value = useMemo<AppContextValue>(
     () => ({
       projects,
@@ -316,6 +357,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateGlobalPresets,
       resetGlobalPresets,
       importBackup,
+      mergeShareIntoProject,
+      importShareAsNewProject,
     }),
     [
       projects,
@@ -333,6 +376,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateGlobalPresets,
       resetGlobalPresets,
       importBackup,
+      mergeShareIntoProject,
+      importShareAsNewProject,
     ],
   );
 
