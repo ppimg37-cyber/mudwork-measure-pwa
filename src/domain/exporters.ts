@@ -2,19 +2,33 @@ import { formatNumber } from './geometry';
 import { DEFAULT_GLOBAL_PRESETS, WORK_ITEM_LABELS } from './presets';
 import type { BackupPayload, GlobalPresets, Project, ProjectSummary } from './types';
 
+const SEP_LINE = '━━━━━━━━━━';
+
 function formatAggLine(item: ProjectSummary['aggregatedMaterials'][number]): string {
   const qtyStr =
     item.unit === 'm³' ? formatNumber(item.orderQty, 1) : formatNumber(item.orderQty, 0);
-  const extra = item.secondaryText ? `（${item.secondaryText}）` : '';
-  const conflict = item.hasBoxConflict ? ' [⚠️每箱片數不一致]' : '';
+  const extra = item.secondaryText ? `（${item.secondaryText.replace(/^實際\s*/, '實算 ')}）` : '';
+  const conflict = item.hasBoxConflict ? ' ⚠️每箱片數不一致' : '';
   return `・${item.name}：${qtyStr} ${item.unit}${extra}${conflict}`;
+}
+
+function splitFormulaLines(formulaText: string): string[] {
+  // Break compound formula text into short mobile-friendly lines
+  return formulaText
+    .split(/[；→]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 export function formatLineMaterialSummary(project: Project, summary: ProjectSummary): string {
   const lines: string[] = [
-    `【泥作叫料清單】${project.name} (${project.siteDate})`,
-    '---',
+    `【泥作叫料清單】${project.name}`,
+    `日期：${project.siteDate}`,
   ];
+  if (project.note.trim()) {
+    lines.push(`備註：${project.note.trim()}`);
+  }
+  lines.push(SEP_LINE);
 
   if (summary.aggregatedMaterials.length === 0) {
     lines.push('（目前尚無已啟用之工項材料）');
@@ -24,50 +38,68 @@ export function formatLineMaterialSummary(project: Project, summary: ProjectSumm
     }
   }
 
-  lines.push('---');
-  if (project.note.trim()) {
-    lines.push(`案場備註：${project.note.trim()}`);
-  }
-  lines.push('備註：全案場合併進位計算；實際叫料請依現場微調。');
+  lines.push(SEP_LINE);
+  lines.push('※ 全案場合併進位計算，實際叫料請依現場微調');
   return lines.join('\n');
 }
 
 export function formatLineDetailedReport(project: Project, summary: ProjectSummary): string {
   const lines: string[] = [
-    `【泥作丈量與數量明細】${project.name} (${project.siteDate})`,
+    `【泥作丈量明細】${project.name}`,
+    `日期：${project.siteDate}`,
   ];
   if (project.note.trim()) {
     lines.push(`案場備註：${project.note.trim()}`);
   }
-  lines.push('==============================');
 
   for (const roomRes of summary.roomResults) {
     const room = project.rooms.find((r) => r.id === roomRes.roomId);
-    lines.push(`■ 空間：${roomRes.roomName}`);
+    lines.push('');
+    lines.push(SEP_LINE);
+    lines.push(`■ ${roomRes.roomName}`);
     lines.push(
-      `  牆面淨面積：${formatNumber(roomRes.wallNetSqm, 2)} m² (${formatNumber(roomRes.wallNetPing, 2)} 坪)｜地坪淨面積：${formatNumber(roomRes.floorNetSqm, 2)} m² (${formatNumber(roomRes.floorNetPing, 2)} 坪)`,
+      `牆面淨面積：${formatNumber(roomRes.wallNetSqm, 2)} m²（${formatNumber(roomRes.wallNetPing, 2)} 坪）`,
+    );
+    lines.push(
+      `地坪淨面積：${formatNumber(roomRes.floorNetSqm, 2)} m²（${formatNumber(roomRes.floorNetPing, 2)} 坪）`,
     );
     if (room?.note.trim()) {
-      lines.push(`  空間備註：${room.note.trim()}`);
+      lines.push(`空間備註：${room.note.trim()}`);
     }
+
     if (roomRes.itemResults.length === 0) {
-      lines.push('  （尚未套用工項）');
+      lines.push('（尚未套用工項）');
     } else {
       for (const item of roomRes.itemResults) {
-        lines.push(`  ▸ ${item.title}`);
-        lines.push(`    計算式：${item.formulaText}`);
+        lines.push('');
+        lines.push(`▸ ${item.title}`);
+        const areaPart = `面積：${formatNumber(item.netAreaSqm, 2)} m²（${formatNumber(item.netPing, 2)} 坪）`;
+        lines.push(
+          item.volumeM3 !== undefined
+            ? `${areaPart}\n體積：${formatNumber(item.volumeM3, 3)} m³`
+            : areaPart,
+        );
+        const formulaParts = splitFormulaLines(item.formulaText);
+        if (formulaParts.length > 0) {
+          lines.push(`算式：${formulaParts[0]}`);
+          for (let i = 1; i < formulaParts.length; i += 1) {
+            lines.push(`條件：${formulaParts[i]}`);
+          }
+        }
         for (const m of item.materials) {
-          const disp = m.unit === 'm³' ? formatNumber(m.displayQty, 1) : formatNumber(m.displayQty, 0);
-          lines.push(
-            `    - ${m.name}：實際 ${formatNumber(m.rawQty, 2)} ${m.unit}（單區參考 ${disp} ${m.unit}）｜${m.formulaNote}`,
-          );
+          const disp =
+            m.unit === 'm³' ? formatNumber(m.displayQty, 1) : formatNumber(m.displayQty, 0);
+          const rawStr = formatNumber(m.rawQty, 2);
+          const hintMatch = m.formulaNote.match(/（(約\s*[^）]+|[^）]*箱[^）]*)）/);
+          const extraHint = hintMatch ? `，${hintMatch[1]}` : '';
+          lines.push(`・${m.name}：${disp} ${m.unit}（實算 ${rawStr}${extraHint}）`);
         }
       }
     }
-    lines.push('');
   }
 
-  lines.push('==============================');
+  lines.push('');
+  lines.push(SEP_LINE);
   lines.push('【全案場叫料總表（合併進位）】');
   if (summary.aggregatedMaterials.length === 0) {
     lines.push('（無材料）');
@@ -76,6 +108,8 @@ export function formatLineDetailedReport(project: Project, summary: ProjectSumma
       lines.push(formatAggLine(mat));
     }
   }
+  lines.push(SEP_LINE);
+  lines.push('※ 全案場合併進位計算，實際叫料請依現場微調');
 
   return lines.join('\n');
 }

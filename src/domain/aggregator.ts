@@ -116,7 +116,7 @@ export function summarizeProject(project: Project): ProjectSummary {
           totalRawQty: totalRawPieces,
           orderQty: boxes,
           unit: '箱',
-          secondaryText: `共 ${totalPieces} 片（${boxSize}片/箱）`,
+          secondaryText: `共 ${totalPieces} 片，${boxSize}片/箱`,
           rounding: 'ceil_int',
           sources,
         });
@@ -161,7 +161,7 @@ export function summarizeProject(project: Project): ProjectSummary {
             totalRawQty: totalRawPieces,
             orderQty: boxes,
             unit: '箱',
-            secondaryText: `共 ${totalPieces} 片（${boxSize}片/箱）`,
+            secondaryText: `共 ${totalPieces} 片，${boxSize}片/箱`,
             rounding: 'ceil_int',
             sources,
             hasBoxConflict: true,

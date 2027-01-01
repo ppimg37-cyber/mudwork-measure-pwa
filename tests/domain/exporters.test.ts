@@ -65,21 +65,32 @@ function makeSampleProject(): Project {
 }
 
 describe('LINE, CSV, and JSON exporters', () => {
-  it('formats LINE material summary and detailed report clearly', () => {
+  it('formats LINE material summary and detailed report cleanly for mobile reading', () => {
     const project = makeSampleProject();
     const summary = summarizeProject(project);
 
     const brief = formatLineMaterialSummary(project, summary);
-    expect(brief).toContain('【泥作叫料清單】大安區林宅 3F (2027-01-01)');
+    expect(brief).toContain('【泥作叫料清單】大安區林宅 3F');
+    expect(brief).toContain('日期：2027-01-01');
     expect(brief).toContain('冠軍霧灰');
     expect(brief).toContain('箱');
+    expect(brief).not.toContain('（（');
+    expect(brief).not.toContain('））');
     expect(brief).toContain('合併進位');
 
     const detailed = formatLineDetailedReport(project, summary);
-    expect(detailed).toContain('主浴');
+    expect(detailed).toContain('【泥作丈量明細】大安區林宅 3F');
+    expect(detailed).toContain('■ 主浴');
+    expect(detailed).toContain('牆面淨面積：');
+    expect(detailed).toContain('地坪淨面積：');
+    // Wall & floor summaries should be on separate lines so mobile LINE does not wrap awkwardly
+    expect(detailed).not.toMatch(/牆面淨面積：.*｜地坪淨面積：/);
     expect(detailed).toContain('浴室門');
     expect(detailed).toContain('m²');
     expect(detailed).toContain('坪');
+    // Material lines should put order quantity first without verbose inline formula tail
+    expect(detailed).not.toContain('｜81 m²');
+    expect(detailed).toContain('【全案場叫料總表（合併進位）】');
   });
 
   it('outputs UTF-8 BOM CSV with RFC4180 escaping and Excel formula injection protection', () => {
