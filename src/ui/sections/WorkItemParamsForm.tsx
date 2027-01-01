@@ -1,0 +1,659 @@
+import {
+  getRecommendedAdhesiveCoverage,
+  getRecommendedTileWasteRate,
+} from '../../domain/presets';
+import type {
+  BrickParams,
+  BrickType,
+  ConcreteMaterialMode,
+  ConcreteParams,
+  ConcreteThicknessMode,
+  GlobalPresets,
+  MixRatioKey,
+  MortarMode,
+  PlasterParams,
+  Room,
+  TileParams,
+  TilePattern,
+  TilePlacement,
+  Unit,
+  WaterproofParams,
+  WorkItemParams,
+} from '../../domain/types';
+import { LengthInput, NumericInput } from '../components/NumericInput';
+import { QuickChips } from '../components/QuickChips';
+
+interface WorkItemParamsFormProps {
+  room: Room;
+  unit: Unit;
+  params: WorkItemParams;
+  globalPresets: GlobalPresets;
+  onChange: (next: WorkItemParams) => void;
+  onResetToGlobalPresets?: () => void;
+}
+
+function WallSelector({
+  room,
+  selectedWallIds,
+  onChange,
+}: {
+  room: Room;
+  selectedWallIds: string[] | 'all';
+  onChange: (next: string[] | 'all') => void;
+}) {
+  if (room.walls.length === 0) return null;
+  const isAll = selectedWallIds === 'all';
+  const currentSet = new Set(isAll ? room.walls.map((w) => w.id) : selectedWallIds);
+
+  const toggleWall = (wallId: string) => {
+    const next = new Set(currentSet);
+    if (next.has(wallId)) next.delete(wallId);
+    else next.add(wallId);
+    if (next.size === room.walls.length) {
+      onChange('all');
+    } else {
+      onChange(Array.from(next));
+    }
+  };
+
+  return (
+    <div className="field">
+      <label>適用牆面（預設全部）</label>
+      <div className="chips-row">
+        <button
+          type="button"
+          className={`chip ${isAll ? 'active' : ''}`}
+          onClick={() => onChange('all')}
+        >
+          全部牆面 ({room.walls.length})
+        </button>
+        {room.walls.map((w) => (
+          <button
+            key={w.id}
+            type="button"
+            className={`chip ${!isAll && currentSet.has(w.id) ? 'active' : ''}`}
+            onClick={() => toggleWall(w.id)}
+          >
+            {w.name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const TILE_SIZE_CHIPS: { label: string; w: number; h: number }[] = [
+  { label: '30×60', w: 30, h: 60 },
+  { label: '30×30', w: 30, h: 30 },
+  { label: '60×60', w: 60, h: 60 },
+  { label: '60×120', w: 60, h: 120 },
+  { label: '20×20', w: 20, h: 20 },
+  { label: '15×90', w: 15, h: 90 },
+];
+
+export function WorkItemParamsForm({
+  room,
+  unit,
+  params,
+  globalPresets,
+  onChange,
+  onResetToGlobalPresets,
+}: WorkItemParamsFormProps) {
+  const renderForm = () => {
+    switch (params.type) {
+      case 'brick': {
+        const p = params;
+        const update = (patch: Partial<BrickParams>) => onChange({ ...p, ...patch });
+        const handleBrickType = (bt: BrickType) => {
+          const bp = globalPresets.brick;
+          if (bt === 'red_half') {
+            update({
+              brickType: bt,
+              bricksPerSqm: bp.halfBrickPerSqm,
+              mortarM3PerSqm: bp.halfBrickMortarPerSqm,
+              baggedMortarBagsPerSqm: bp.halfBrickBagPerSqm,
+            });
+          } else if (bt === 'red_full') {
+            update({
+              brickType: bt,
+              bricksPerSqm: bp.fullBrickPerSqm,
+              mortarM3PerSqm: bp.fullBrickMortarPerSqm,
+              baggedMortarBagsPerSqm: bp.fullBrickBagPerSqm,
+            });
+          } else if (bt === 'light_brick') {
+            update({
+              brickType: bt,
+              bricksPerSqm: bp.lightBrickPerSqm,
+              baggedMortarBagsPerSqm: bp.lightBrickAdhesivePerSqm,
+            });
+          } else {
+            update({ brickType: bt });
+          }
+        };
+
+        return (
+          <>
+            <WallSelector
+              room={room}
+              selectedWallIds={p.selectedWallIds}
+              onChange={(ids) => update({ selectedWallIds: ids })}
+            />
+            <div className="field">
+              <label>磚種與砌法</label>
+              <QuickChips
+                options={[
+                  { label: '紅磚 1/2B', value: 'red_half' as BrickType, active: p.brickType === 'red_half' },
+                  { label: '紅磚 1B', value: 'red_full' as BrickType, active: p.brickType === 'red_full' },
+                  { label: '白磚 60×20', value: 'light_brick' as BrickType, active: p.brickType === 'light_brick' },
+                  { label: '自訂', value: 'custom' as BrickType, active: p.brickType === 'custom' },
+                ]}
+                onSelect={handleBrickType}
+              />
+            </div>
+            <div className="grid-2">
+              <NumericInput
+                label="每 m² 磚塊數"
+                value={p.bricksPerSqm}
+                unitLabel="塊"
+                onChange={(v) => update({ bricksPerSqm: v })}
+              />
+              <NumericInput
+                label="損耗率"
+                value={Number((p.wasteRate * 100).toFixed(1))}
+                unitLabel="%"
+                onChange={(v) => update({ wasteRate: v / 100 })}
+              />
+            </div>
+            {p.brickType !== 'light_brick' && (
+              <div className="grid-2">
+                <div className="field">
+                  <label>砌築砂漿方式</label>
+                  <select
+                    className="select"
+                    value={p.mortarMode}
+                    onChange={(e) => update({ mortarMode: e.target.value as MortarMode })}
+                  >
+                    <option value="self_mix">自拌水泥＋砂</option>
+                    <option value="bagged">袋裝砌磚砂漿 (25kg)</option>
+                  </select>
+                </div>
+                {p.mortarMode === 'self_mix' ? (
+                  <div className="field">
+                    <label>配比</label>
+                    <select
+                      className="select"
+                      value={p.mixRatio}
+                      onChange={(e) => update({ mixRatio: e.target.value as MixRatioKey })}
+                    >
+                      <option value="1:3">1:3（標準）</option>
+                      <option value="1:2">1:2</option>
+                      <option value="1:4">1:4</option>
+                    </select>
+                  </div>
+                ) : (
+                  <NumericInput
+                    label="每 m² 袋裝包數"
+                    value={p.baggedMortarBagsPerSqm}
+                    unitLabel="包"
+                    onChange={(v) => update({ baggedMortarBagsPerSqm: v })}
+                  />
+                )}
+              </div>
+            )}
+          </>
+        );
+      }
+
+      case 'plaster': {
+        const p = params;
+        const update = (patch: Partial<PlasterParams>) => onChange({ ...p, ...patch });
+        return (
+          <>
+            <div className="field">
+              <label>施作面</label>
+              <QuickChips
+                options={[
+                  { label: '牆面粉刷', value: 'wall' as const, active: p.surfaceTarget === 'wall' },
+                  { label: '地坪打底', value: 'floor' as const, active: p.surfaceTarget === 'floor' },
+                ]}
+                onSelect={(target) =>
+                  update({
+                    surfaceTarget: target,
+                    thicknessCm:
+                      target === 'wall'
+                        ? globalPresets.plaster.wallThicknessCm
+                        : globalPresets.plaster.floorThicknessCm,
+                  })
+                }
+              />
+            </div>
+            {p.surfaceTarget === 'wall' && (
+              <>
+                <WallSelector
+                  room={room}
+                  selectedWallIds={p.selectedWallIds}
+                  onChange={(ids) => update({ selectedWallIds: ids })}
+                />
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={p.doubleSided}
+                    onChange={(e) => update({ doubleSided: e.target.checked })}
+                  />
+                  <span>雙面粉刷（面積 × 2，新砌隔間牆適用）</span>
+                </label>
+              </>
+            )}
+            <div className="grid-2">
+              <NumericInput
+                label="粉刷厚度"
+                value={p.thicknessCm}
+                unitLabel="cm"
+                onChange={(v) => update({ thicknessCm: v })}
+              />
+              <NumericInput
+                label="損耗率"
+                value={Number((p.wasteRate * 100).toFixed(1))}
+                unitLabel="%"
+                onChange={(v) => update({ wasteRate: v / 100 })}
+              />
+            </div>
+            <div className="grid-2">
+              <div className="field">
+                <label>砂漿模式</label>
+                <select
+                  className="select"
+                  value={p.mortarMode}
+                  onChange={(e) => update({ mortarMode: e.target.value as MortarMode })}
+                >
+                  <option value="self_mix">自拌水泥＋河砂</option>
+                  <option value="bagged">袋裝打底砂漿 (25kg)</option>
+                </select>
+              </div>
+              {p.mortarMode === 'self_mix' ? (
+                <div className="field">
+                  <label>水泥砂配比</label>
+                  <select
+                    className="select"
+                    value={p.mixRatio}
+                    onChange={(e) => update({ mixRatio: e.target.value as MixRatioKey })}
+                  >
+                    <option value="1:3">1:3（標準打底）</option>
+                    <option value="1:2">1:2（高強度）</option>
+                    <option value="1:4">1:4</option>
+                  </select>
+                </div>
+              ) : (
+                <NumericInput
+                  label="每 cm 耗材量"
+                  value={p.bagKgPerSqmPerCm}
+                  unitLabel="kg/m²"
+                  onChange={(v) => update({ bagKgPerSqmPerCm: v })}
+                />
+              )}
+            </div>
+          </>
+        );
+      }
+
+      case 'tile': {
+        const p = params;
+        const update = (patch: Partial<TileParams>) => onChange({ ...p, ...patch });
+
+        const applySize = (
+          w: number,
+          h: number,
+          pattern: TilePattern = p.pattern,
+          forceRecommended = false,
+        ) => {
+          const prevRecWaste = getRecommendedTileWasteRate(
+            p.tileWidthCm,
+            p.tileHeightCm,
+            p.pattern,
+            globalPresets,
+          );
+          const prevRecAdh = getRecommendedAdhesiveCoverage(
+            p.tileWidthCm,
+            p.tileHeightCm,
+            globalPresets,
+          );
+          const nextRecWaste = getRecommendedTileWasteRate(w, h, pattern, globalPresets);
+          const nextRecAdh = getRecommendedAdhesiveCoverage(w, h, globalPresets);
+
+          const shouldUpdateWaste =
+            forceRecommended || Math.abs(p.wasteRate - prevRecWaste) < 1e-6;
+          const shouldUpdateAdh =
+            forceRecommended || Math.abs(p.adhesiveCoverageSqmPerBag - prevRecAdh) < 1e-6;
+
+          update({
+            tileWidthCm: w,
+            tileHeightCm: h,
+            pattern,
+            wasteRate: shouldUpdateWaste ? nextRecWaste : p.wasteRate,
+            adhesiveCoverageSqmPerBag: shouldUpdateAdh
+              ? nextRecAdh
+              : p.adhesiveCoverageSqmPerBag,
+          });
+        };
+
+        return (
+          <>
+            <div className="field">
+              <label>施作面</label>
+              <QuickChips
+                options={[
+                  { label: '壁磚（牆面）', value: 'wall' as TilePlacement, active: p.placement === 'wall' },
+                  { label: '地磚（地坪）', value: 'floor' as TilePlacement, active: p.placement === 'floor' },
+                ]}
+                onSelect={(pl) => update({ placement: pl })}
+              />
+            </div>
+            {p.placement === 'wall' && (
+              <WallSelector
+                room={room}
+                selectedWallIds={p.selectedWallIds}
+                onChange={(ids) => update({ selectedWallIds: ids })}
+              />
+            )}
+            <div className="field">
+              <label>磁磚品名／型號（選填，同型號跨空間會自動合併算箱）</label>
+              <input
+                className="input"
+                type="text"
+                placeholder="例如：冠軍霧灰、止滑石英磚"
+                value={p.modelName}
+                onChange={(e) => update({ modelName: e.target.value })}
+              />
+            </div>
+            <div className="field">
+              <label>常見磁磚規格快選（cm）</label>
+              <QuickChips
+                options={TILE_SIZE_CHIPS.map((c) => ({
+                  label: c.label,
+                  value: c,
+                  active: p.tileWidthCm === c.w && p.tileHeightCm === c.h,
+                }))}
+                onSelect={(c) => applySize(c.w, c.h, p.pattern, true)}
+              />
+            </div>
+            <div className="grid-3">
+              <NumericInput
+                label="磚寬"
+                value={p.tileWidthCm}
+                unitLabel="cm"
+                onChange={(v) => applySize(v, p.tileHeightCm)}
+              />
+              <NumericInput
+                label="磚長"
+                value={p.tileHeightCm}
+                unitLabel="cm"
+                onChange={(v) => applySize(p.tileWidthCm, v)}
+              />
+              <NumericInput
+                label="每箱片數"
+                value={p.piecesPerBox}
+                unitLabel="片"
+                placeholder="選填"
+                allowEmpty
+                onChange={() => {}}
+                onChangeOptional={(v) =>
+                  update({ piecesPerBox: v && v > 0 ? Math.floor(v) : undefined })
+                }
+              />
+            </div>
+            <div className="field">
+              <label>拼貼方式與損耗</label>
+              <QuickChips
+                options={[
+                  { label: '正貼', value: 'straight' as TilePattern, active: p.pattern === 'straight' },
+                  { label: '交丁/工字 (10%)', value: 'stagger' as TilePattern, active: p.pattern === 'stagger' },
+                  { label: '45°斜貼 (15%)', value: 'diagonal' as TilePattern, active: p.pattern === 'diagonal' },
+                ]}
+                onSelect={(pat) => applySize(p.tileWidthCm, p.tileHeightCm, pat, true)}
+              />
+            </div>
+            <div className="grid-2">
+              <NumericInput
+                label="損耗率"
+                value={Number((p.wasteRate * 100).toFixed(1))}
+                unitLabel="%"
+                onChange={(v) => update({ wasteRate: v / 100 })}
+              />
+              <NumericInput
+                label="益膠泥覆蓋率"
+                value={p.adhesiveCoverageSqmPerBag}
+                unitLabel="m²/包"
+                onChange={(v) => update({ adhesiveCoverageSqmPerBag: v })}
+              />
+            </div>
+            <div className="grid-2">
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={p.includeAdhesive}
+                  onChange={(e) => update({ includeAdhesive: e.target.checked })}
+                />
+                <span>計算益膠泥 (25kg)</span>
+              </label>
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={p.includeGrout}
+                  onChange={(e) => update({ includeGrout: e.target.checked })}
+                />
+                <span>計算填縫劑 (2kg)</span>
+              </label>
+            </div>
+          </>
+        );
+      }
+
+      case 'concrete': {
+        const p = params;
+        const update = (patch: Partial<ConcreteParams>) => onChange({ ...p, ...patch });
+        return (
+          <>
+            <div className="field">
+              <label>厚度計算模式</label>
+              <QuickChips
+                options={[
+                  { label: '固定厚度', value: 'fixed' as ConcreteThicknessMode, active: p.thicknessMode === 'fixed' },
+                  { label: '找坡均厚（最薄＋最厚）', value: 'slope' as ConcreteThicknessMode, active: p.thicknessMode === 'slope' },
+                ]}
+                onSelect={(m) => update({ thicknessMode: m })}
+              />
+            </div>
+            {p.thicknessMode === 'fixed' ? (
+              <div className="grid-2">
+                <NumericInput
+                  label="墊高／澆置厚度"
+                  value={p.thicknessCm}
+                  unitLabel="cm"
+                  onChange={(v) => update({ thicknessCm: v })}
+                />
+                <NumericInput
+                  label="損耗率"
+                  value={Number((p.wasteRate * 100).toFixed(1))}
+                  unitLabel="%"
+                  onChange={(v) => update({ wasteRate: v / 100 })}
+                />
+              </div>
+            ) : (
+              <div className="grid-3">
+                <NumericInput
+                  label="最薄"
+                  value={p.minThicknessCm}
+                  unitLabel="cm"
+                  onChange={(v) => update({ minThicknessCm: v })}
+                />
+                <NumericInput
+                  label="最厚"
+                  value={p.maxThicknessCm}
+                  unitLabel="cm"
+                  onChange={(v) => update({ maxThicknessCm: v })}
+                />
+                <NumericInput
+                  label="損耗"
+                  value={Number((p.wasteRate * 100).toFixed(1))}
+                  unitLabel="%"
+                  onChange={(v) => update({ wasteRate: v / 100 })}
+                />
+              </div>
+            )}
+            <div className="grid-2">
+              <div className="field">
+                <label>叫料方式</label>
+                <select
+                  className="select"
+                  value={p.materialMode}
+                  onChange={(e) => update({ materialMode: e.target.value as ConcreteMaterialMode })}
+                >
+                  <option value="ready_mix">預拌混凝土車 (m³)</option>
+                  <option value="self_mix_1_3">自拌 1:3 水泥砂（乾濕墊高）</option>
+                  <option value="self_mix_1_2_4">自拌 1:2:4 混凝土（含碎石）</option>
+                </select>
+              </div>
+              {p.materialMode === 'ready_mix' && (
+                <div className="field">
+                  <label>叫料進位級距</label>
+                  <select
+                    className="select"
+                    value={String(p.readyMixStepM3)}
+                    onChange={(e) => update({ readyMixStepM3: Number(e.target.value) as 0.5 | 0.1 })}
+                  >
+                    <option value="0.5">每 0.5 m³ 進位</option>
+                    <option value="0.1">每 0.1 m³ 進位</option>
+                  </select>
+                </div>
+              )}
+            </div>
+          </>
+        );
+      }
+
+      case 'waterproof': {
+        const p = params;
+        const update = (patch: Partial<WaterproofParams>) => onChange({ ...p, ...patch });
+        return (
+          <>
+            <div className="grid-2">
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={p.includeFloor}
+                  onChange={(e) => update({ includeFloor: e.target.checked })}
+                />
+                <span>含地坪防水</span>
+              </label>
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={p.includeWall}
+                  onChange={(e) => update({ includeWall: e.target.checked })}
+                />
+                <span>含牆面翻起防水</span>
+              </label>
+            </div>
+
+            {p.includeWall && (
+              <>
+                <WallSelector
+                  room={room}
+                  selectedWallIds={p.selectedWallIds}
+                  onChange={(ids) => update({ selectedWallIds: ids })}
+                />
+                <div className="field">
+                  <label>牆面翻起高度</label>
+                  <QuickChips
+                    options={[
+                      { label: '30cm 翻邊', value: 0.3 as number | 'full', active: p.riseHeightM === 0.3 },
+                      { label: '180cm 衛浴', value: 1.8 as number | 'full', active: p.riseHeightM === 1.8 },
+                      { label: '全高到頂', value: 'full' as number | 'full', active: p.riseHeightM === 'full' },
+                    ]}
+                    onSelect={(val) => update({ riseHeightM: val })}
+                  />
+                </div>
+                {p.riseHeightM !== 'full' && (
+                  <LengthInput
+                    label="自訂翻起高度"
+                    meters={p.riseHeightM}
+                    unit={unit}
+                    onChangeMeters={(val) => update({ riseHeightM: val })}
+                  />
+                )}
+              </>
+            )}
+
+            <div className="grid-3">
+              <NumericInput
+                label="塗佈道數"
+                value={p.coats}
+                unitLabel="道"
+                onChange={(v) => update({ coats: Math.max(1, Math.min(6, Math.round(v || 1))) })}
+              />
+              <NumericInput
+                label="單道覆蓋"
+                value={p.coverageSqmPerBucketPerCoat}
+                unitLabel="m²/桶"
+                onChange={(v) => update({ coverageSqmPerBucketPerCoat: v })}
+              />
+              <NumericInput
+                label="損耗"
+                value={Number((p.wasteRate * 100).toFixed(1))}
+                unitLabel="%"
+                onChange={(v) => update({ wasteRate: v / 100 })}
+              />
+            </div>
+
+            <div className="field">
+              <label>防水材名稱</label>
+              <input
+                className="input"
+                type="text"
+                value={p.materialName}
+                onChange={(e) => update({ materialName: e.target.value })}
+              />
+            </div>
+
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={p.includeMesh}
+                onChange={(e) => update({ includeMesh: e.target.checked })}
+              />
+              <span>選配：全區抗裂不織布（{p.meshRollSqm} m²/捲，+5% 損耗）</span>
+            </label>
+
+            {p.includeWall && (
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={p.includeCornerTape}
+                  onChange={(e) => update({ includeCornerTape: e.target.checked })}
+                />
+                <span>選配：牆地角加強帶（{p.tapeRollM} m/捲，牆底總長 +5% 不扣門）</span>
+              </label>
+            )}
+          </>
+        );
+      }
+    }
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {renderForm()}
+      {onResetToGlobalPresets && (
+        <div className="row-wrap" style={{ justifyContent: 'flex-end' }}>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={onResetToGlobalPresets}
+          >
+            套用目前全域預設
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

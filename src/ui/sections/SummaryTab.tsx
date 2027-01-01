@@ -1,0 +1,140 @@
+import { useMemo, useState } from 'react';
+import { summarizeProject } from '../../domain/aggregator';
+import { formatLineMaterialSummary } from '../../domain/exporters';
+import { formatNumber } from '../../domain/geometry';
+import type { Project } from '../../domain/types';
+import { copyToClipboard } from '../utils/clipboard';
+
+interface SummaryTabProps {
+  project: Project;
+  onToast: (msg: string) => void;
+}
+
+export function SummaryTab({ project, onToast }: SummaryTabProps) {
+  const summary = useMemo(() => summarizeProject(project), [project]);
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
+
+  const toggleExpand = (key: string) => {
+    setExpandedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const handleCopyBrief = async () => {
+    const text = formatLineMaterialSummary(project, summary);
+    const ok = await copyToClipboard(text);
+    onToast(ok ? '已複製全案場 LINE 叫料總表' : '複製失敗');
+  };
+
+  const hasAnyConflict = summary.aggregatedMaterials.some((m) => m.hasBoxConflict);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="alert-info">
+        <strong>合併進位計算：</strong>全案場相同材料先加總各空間實際用量，最後再統一進位，避免各空間重複進位導致超買。點任一材料可展開來源空間明細。
+      </div>
+
+      {hasAnyConflict && (
+        <div className="alert-warn">
+          ⚠️ 偵測到同款磁磚在不同空間填寫了不同的「每箱片數」，總表已自動分列計算，建議回「空間丈量」統一每箱片數。
+        </div>
+      )}
+
+      {summary.aggregatedMaterials.length === 0 ? (
+        <section className="card">
+          <h2>尚無叫料項目</h2>
+          <p className="muted" style={{ margin: 0 }}>
+            請先在「空間丈量」分頁輸入尺寸並加入至少一個泥作工項。
+          </p>
+        </section>
+      ) : (
+        <>
+          <button
+            type="button"
+            className="btn btn-accent btn-block"
+            onClick={() => void handleCopyBrief()}
+          >
+            一鍵複製 LINE 叫料總表
+          </button>
+
+          {summary.aggregatedMaterials.map((mat) => {
+            const isOpen = expandedKeys.has(mat.key);
+            const qtyDisplay =
+              mat.unit === 'm³'
+                ? formatNumber(mat.orderQty, 1)
+                : formatNumber(mat.orderQty, 0);
+            return (
+              <article
+                key={mat.key}
+                className="card"
+                style={{
+                  borderColor: mat.hasBoxConflict ? 'var(--warn-border)' : 'var(--border)',
+                }}
+              >
+                <div
+                  className="card-title-row"
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => toggleExpand(mat.key)}
+                >
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="muted">{mat.category}</div>
+                    <h3 style={{ marginTop: 2 }}>{mat.name}</h3>
+                    {mat.secondaryText && <div className="muted">{mat.secondaryText}</div>}
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <div className="kpi-number">
+                      {qtyDisplay} {mat.unit}
+                    </div>
+                    <div className="muted">{isOpen ? '▲ 收合來源' : `▼ 來自 ${mat.sources.length} 項`}</div>
+                  </div>
+                </div>
+
+                {mat.hasBoxConflict && mat.conflictMessage && (
+                  <div className="alert-warn">⚠️ {mat.conflictMessage}</div>
+                )}
+
+                {isOpen && (
+                  <div className="formula-box">
+                    <strong>來源空間明細（實際用量加總）：</strong>
+                    <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                      {mat.sources.map((s, idx) => (
+                        <li key={`${s.roomId}-${s.workItemId}-${idx}`}>
+                          {s.roomName} / {s.workItemTitle}：{formatNumber(s.rawQty, 2)} {s.unit}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </>
+      )}
+
+      {/* Per-room area overview */}
+      <section className="card">
+        <h2>各空間面積總覽</h2>
+        {summary.roomResults.map((r) => (
+          <div
+            key={r.roomId}
+            className="row-wrap"
+            style={{
+              justifyContent: 'space-between',
+              padding: '6px 0',
+              borderBottom: '1px solid var(--border)',
+            }}
+          >
+            <strong>{r.roomName}</strong>
+            <span className="muted">
+              牆 {formatNumber(r.wallNetSqm, 2)} m² ({formatNumber(r.wallNetPing, 2)} 坪) ｜ 地{' '}
+              {formatNumber(r.floorNetSqm, 2)} m² ({formatNumber(r.floorNetPing, 2)} 坪)
+            </span>
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}
