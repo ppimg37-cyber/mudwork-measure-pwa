@@ -1,5 +1,52 @@
 import { DEFAULT_OPENING_WATERPROOF_BAND_M, PING_PER_SQM } from './presets';
-import type { BeamSurface, BeamType, FloorSurface, Opening, Unit, WallSurface } from './types';
+import type {
+  BeamSurface,
+  BeamType,
+  ColumnSurface,
+  ColumnType,
+  FloorSurface,
+  Opening,
+  Unit,
+  WallSurface,
+} from './types';
+
+export const COLUMN_TYPE_LABELS: Record<ColumnType, string> = {
+  corner: '角柱（四邊角）',
+  edge: '邊柱（靠牆凸出）',
+};
+
+export function computeSingleColumnFloorDeductSqm(col: ColumnSurface): number {
+  const w = safePositive(col.widthM);
+  const d = safePositive(col.depthM);
+  const c = safePositive(col.count);
+  if (w === 0 || d === 0 || c === 0) return 0;
+  return w * d * c;
+}
+
+export function computeSingleColumnExtraPerimeterM(col: ColumnSurface): number {
+  if (col.type !== 'edge') return 0;
+  const d = safePositive(col.depthM);
+  const c = safePositive(col.count);
+  if (d === 0 || c === 0) return 0;
+  return 2 * d * c;
+}
+
+export function computeSingleColumnExtraWallSqm(
+  col: ColumnSurface,
+  fromHeightM = 0,
+  toHeightM: number | 'full' = 'full',
+): number {
+  if (col.type !== 'edge') return 0;
+  const d = safePositive(col.depthM);
+  const h = safePositive(col.heightM);
+  const c = safePositive(col.count);
+  if (d === 0 || h === 0 || c === 0) return 0;
+  const bottom = safeNonNegative(fromHeightM);
+  const top = toHeightM === 'full' ? h : Math.min(h, safePositive(toHeightM));
+  const effH = Math.max(0, top - bottom);
+  if (effH <= 0) return 0;
+  return 2 * d * effH * c;
+}
 
 export const BEAM_TYPE_LABELS: Record<BeamType, string> = {
   long_edge: '長邊樑',
@@ -122,23 +169,41 @@ export function getEffectiveFinishHeightM(ceilingHeightM?: number): number | 'fu
 export function computeWallTotalLengthM(
   walls: WallSurface[],
   selectedWallIds: string[] | 'all',
+  columns?: ColumnSurface[],
 ): number {
   const { selected } = selectWalls(walls, selectedWallIds);
-  return selected.reduce((sum, w) => sum + safePositive(w.lengthM), 0);
+  const wallSum = selected.reduce((sum, w) => sum + safePositive(w.lengthM), 0);
+  if (selected.length === 0 || !columns || columns.length === 0) return wallSum;
+  const colExtra = columns.reduce((sum, col) => sum + computeSingleColumnExtraPerimeterM(col), 0);
+  return wallSum + colExtra;
 }
 
 export function computeWallTotalLengthFormula(
   walls: WallSurface[],
   selectedWallIds: string[] | 'all',
   unit: Unit,
+  columns?: ColumnSurface[],
 ): string {
   const { selected } = selectWalls(walls, selectedWallIds);
   const unitLabel = unit === 'cm' ? 'cm' : 'm';
-  const totalM = selected.reduce((sum, w) => sum + safePositive(w.lengthM), 0);
+  let totalM = selected.reduce((sum, w) => sum + safePositive(w.lengthM), 0);
   const parts = selected
     .map((w) => safePositive(w.lengthM))
     .filter((l) => l > 0)
     .map((l) => formatLength(l, unit));
+
+  if (selected.length > 0 && columns && columns.length > 0) {
+    for (const col of columns) {
+      const extraM = computeSingleColumnExtraPerimeterM(col);
+      if (extraM <= 0) continue;
+      totalM += extraM;
+      const c = safePositive(col.count);
+      const countLabel = c > 1 ? `×${formatNumber(c, 0)}` : '';
+      const label = col.name?.trim() || '邊柱';
+      parts.push(`${label}側面(2×${formatLength(col.depthM, unit)}${countLabel})`);
+    }
+  }
+
   if (parts.length === 0) return '0 m';
   return `[${unitLabel}](${parts.join(' + ')}) = ${formatNumber(totalM, 2)} m`;
 }
@@ -198,6 +263,7 @@ export function computeWallGeometry(
   openings: Opening[],
   selectedWallIds: string[] | 'all',
   unit: Unit,
+  columns?: ColumnSurface[],
 ): SurfaceGeometryResult {
   const { selected, isPartial } = selectWalls(walls, selectedWallIds);
   const selectedIdSet = new Set(selected.map((w) => w.id));
@@ -209,6 +275,20 @@ export function computeWallGeometry(
     const h = safePositive(w.heightM);
     grossAreaSqm += l * h;
     wallParts.push(`${formatLength(l, unit)}×${formatLength(h, unit)}`);
+  }
+
+  if (selected.length > 0 && columns && columns.length > 0) {
+    for (const col of columns) {
+      const extraSqm = computeSingleColumnExtraWallSqm(col, 0, 'full');
+      if (extraSqm <= 0) continue;
+      grossAreaSqm += extraSqm;
+      const c = safePositive(col.count);
+      const countLabel = c > 1 ? `×${formatNumber(c, 0)}` : '';
+      const label = col.name?.trim() || '邊柱';
+      wallParts.push(
+        `${label}側面(2×${formatLength(col.depthM, unit)}×${formatLength(col.heightM, unit)}${countLabel})`,
+      );
+    }
   }
 
   let deductionAreaSqm = 0;
@@ -268,6 +348,7 @@ export function computeFloorGeometry(
   floors: FloorSurface[],
   selectedFloorIds: string[] | 'all',
   unit: Unit,
+  columns?: ColumnSurface[],
 ): SurfaceGeometryResult {
   const selected = selectFloors(floors, selectedFloorIds);
   let grossAreaSqm = 0;
@@ -280,19 +361,37 @@ export function computeFloorGeometry(
     parts.push(`${formatLength(l, unit)}×${formatLength(w, unit)}`);
   }
 
-  const netAreaSqm = grossAreaSqm;
+  let deductionAreaSqm = 0;
+  const dedParts: string[] = [];
+  if (selected.length > 0 && columns && columns.length > 0) {
+    for (const col of columns) {
+      const ded = computeSingleColumnFloorDeductSqm(col);
+      if (ded <= 0) continue;
+      deductionAreaSqm += ded;
+      const c = safePositive(col.count);
+      const countLabel = c > 1 ? `×${formatNumber(c, 0)}` : '';
+      const label = col.name?.trim() || (col.type === 'corner' ? '角柱' : '邊柱');
+      dedParts.push(
+        `${label}(${formatLength(col.widthM, unit)}×${formatLength(col.depthM, unit)}${countLabel})`,
+      );
+    }
+  }
+
+  const deductionExceedsGross = deductionAreaSqm > grossAreaSqm + 1e-9;
+  const netAreaSqm = Math.max(0, grossAreaSqm - deductionAreaSqm);
   const netPing = toPing(netAreaSqm);
   const unitLabel = unit === 'cm' ? 'cm' : 'm';
   const expr = parts.length > 0 ? `地坪[${unitLabel}](${parts.join(' + ')})` : '地坪(無)';
-  const formulaText = `${expr} = ${formatNumber(netAreaSqm, 2)} m² (${formatNumber(netPing, 2)} 坪)`;
+  const dedExpr = dedParts.length > 0 ? ` - 扣${dedParts.join(' - 扣')}` : '';
+  const formulaText = `${expr}${dedExpr} = ${formatNumber(netAreaSqm, 2)} m² (${formatNumber(netPing, 2)} 坪)`;
 
   return {
     grossAreaSqm,
-    deductionAreaSqm: 0,
+    deductionAreaSqm,
     netAreaSqm,
     netPing,
     formulaText,
-    deductionExceedsGross: false,
+    deductionExceedsGross,
     unassignedOpeningsWarningCount: 0,
   };
 }
@@ -303,6 +402,7 @@ export function computeWaterproofWallRiseGeometry(
   selectedWallIds: string[] | 'all',
   riseHeightM: number | 'full',
   unit: Unit,
+  columns?: ColumnSurface[],
 ): WaterproofWallGeometryResult {
   const { selected, isPartial } = selectWalls(walls, selectedWallIds);
   const selectedIdSet = new Set(selected.map((w) => w.id));
@@ -321,6 +421,25 @@ export function computeWaterproofWallRiseGeometry(
     selectedWallTotalLengthM += l;
     grossAreaSqm += l * effH;
     wallParts.push(`${formatLength(l, unit)}×${formatLength(effH, unit)}`);
+  }
+
+  if (selected.length > 0 && columns && columns.length > 0) {
+    for (const col of columns) {
+      if (col.type !== 'edge') continue;
+      const d = safePositive(col.depthM);
+      const h = safePositive(col.heightM);
+      const c = safePositive(col.count);
+      if (d === 0 || h === 0 || c === 0) continue;
+      const effH = fixedRise === null ? h : Math.min(h, fixedRise);
+      if (effH <= 0) continue;
+      selectedWallTotalLengthM += 2 * d * c;
+      grossAreaSqm += 2 * d * effH * c;
+      const countLabel = c > 1 ? `×${formatNumber(c, 0)}` : '';
+      const label = col.name?.trim() || '邊柱';
+      wallParts.push(
+        `${label}側面(2×${formatLength(d, unit)}×${formatLength(effH, unit)}${countLabel})`,
+      );
+    }
   }
 
   let deductionAreaSqm = 0;
@@ -393,12 +512,13 @@ export function computeWallBandGeometry(
   fromHeightM: number,
   toHeightM: number | 'full',
   unit: Unit,
+  columns?: ColumnSurface[],
 ): SurfaceGeometryResult {
   const bandBottom = safeNonNegative(fromHeightM);
   const fixedTop = toHeightM === 'full' ? null : safePositive(toHeightM);
 
   if (bandBottom === 0 && fixedTop === null) {
-    return computeWallGeometry(walls, openings, selectedWallIds, unit);
+    return computeWallGeometry(walls, openings, selectedWallIds, unit, columns);
   }
 
   const { selected, isPartial } = selectWalls(walls, selectedWallIds);
@@ -418,6 +538,26 @@ export function computeWallBandGeometry(
     if (top > maxBandTop) maxBandTop = top;
     grossAreaSqm += l * effH;
     wallParts.push(`${formatLength(l, unit)}×${formatLength(effH, unit)}`);
+  }
+
+  if (selected.length > 0 && columns && columns.length > 0) {
+    for (const col of columns) {
+      if (col.type !== 'edge') continue;
+      const d = safePositive(col.depthM);
+      const h = safePositive(col.heightM);
+      const c = safePositive(col.count);
+      if (d === 0 || h === 0 || c === 0) continue;
+      const top = fixedTop === null ? h : Math.min(h, fixedTop);
+      const effH = Math.max(0, top - bandBottom);
+      if (effH <= 0) continue;
+      if (top > maxBandTop) maxBandTop = top;
+      grossAreaSqm += 2 * d * effH * c;
+      const countLabel = c > 1 ? `×${formatNumber(c, 0)}` : '';
+      const label = col.name?.trim() || '邊柱';
+      wallParts.push(
+        `${label}側面(2×${formatLength(d, unit)}×${formatLength(effH, unit)}${countLabel})`,
+      );
+    }
   }
 
   let deductionAreaSqm = 0;

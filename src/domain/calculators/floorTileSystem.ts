@@ -36,7 +36,7 @@ export function calculateFloorTileSystem(
   const warnings: string[] = [];
   const unitLabel = unit === 'cm' ? 'cm' : 'm';
 
-  const floorGeom = computeFloorGeometry(room.floors, p.selectedFloorIds, unit);
+  const floorGeom = computeFloorGeometry(room.floors, p.selectedFloorIds, unit, room.columns);
   const floorAreaSqm = floorGeom.netAreaSqm;
 
   const materials: MaterialLine[] = [];
@@ -55,6 +55,7 @@ export function calculateFloorTileSystem(
             p.selectedWallIds,
             riseM,
             unit,
+            room.columns,
           )
         : null;
     const wpSingleCoatSqm = floorAreaSqm + (wallRiseGeom?.netAreaSqm ?? 0);
@@ -88,8 +89,13 @@ export function calculateFloorTileSystem(
     });
 
     if (p.includeCornerTape) {
-      const wallBaseTotalM = computeWallTotalLengthM(room.walls, p.selectedWallIds);
-      const wallBaseFormula = computeWallTotalLengthFormula(room.walls, p.selectedWallIds, unit);
+      const wallBaseTotalM = computeWallTotalLengthM(room.walls, p.selectedWallIds, room.columns);
+      const wallBaseFormula = computeWallTotalLengthFormula(
+        room.walls,
+        p.selectedWallIds,
+        unit,
+        room.columns,
+      );
       const tapeRollM = safePositive(p.tapeRollM) || 50;
       const tapeWaste = safeNonNegative(p.tapeWasteRate);
       const tapeNeedM = wallBaseTotalM * (1 + tapeWaste);

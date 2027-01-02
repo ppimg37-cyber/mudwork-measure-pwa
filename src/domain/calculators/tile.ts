@@ -102,10 +102,18 @@ export function calculateTile(
 
   const wallLimit = p.wallHeightLimitM ?? 'full';
   const wallGeom = includeWall
-    ? computeWallBandGeometry(room.walls, room.openings, p.selectedWallIds, 0, wallLimit, unit)
+    ? computeWallBandGeometry(
+        room.walls,
+        room.openings,
+        p.selectedWallIds,
+        0,
+        wallLimit,
+        unit,
+        room.columns,
+      )
     : null;
   const floorGeom = includeFloor
-    ? computeFloorGeometry(room.floors, p.selectedFloorIds, unit)
+    ? computeFloorGeometry(room.floors, p.selectedFloorIds, unit, room.columns)
     : null;
   const heightTag =
     includeWall && wallLimit !== 'full'

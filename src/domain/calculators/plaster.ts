@@ -29,10 +29,10 @@ export function calculatePlaster(
   const isBoth = p.surfaceTarget === 'both';
 
   const wallGeom = includeWall
-    ? computeWallGeometry(room.walls, room.openings, p.selectedWallIds, unit)
+    ? computeWallGeometry(room.walls, room.openings, p.selectedWallIds, unit, room.columns)
     : null;
   const floorGeom = includeFloor
-    ? computeFloorGeometry(room.floors, p.selectedFloorIds, unit)
+    ? computeFloorGeometry(room.floors, p.selectedFloorIds, unit, room.columns)
     : null;
   const beamGeom = includeWall
     ? computeBeamGeometry(room.beams, room.ceilingHeightM, unit)

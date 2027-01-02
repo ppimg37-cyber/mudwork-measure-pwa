@@ -40,8 +40,19 @@ export function summarizeProject(project: Project): ProjectSummary {
   const tileGroups = new Map<string, TileEntry[]>();
 
   for (const room of project.rooms) {
-    const wallGeom = computeWallGeometry(room.walls, room.openings, 'all', project.defaultUnit);
-    const floorGeom = computeFloorGeometry(room.floors, 'all', project.defaultUnit);
+    const wallGeom = computeWallGeometry(
+      room.walls,
+      room.openings,
+      'all',
+      project.defaultUnit,
+      room.columns,
+    );
+    const floorGeom = computeFloorGeometry(
+      room.floors,
+      'all',
+      project.defaultUnit,
+      room.columns,
+    );
     const beamGeom = computeBeamGeometry(room.beams, room.ceilingHeightM, project.defaultUnit);
     const itemResults = room.workItems
       .filter((wi) => wi.enabled)

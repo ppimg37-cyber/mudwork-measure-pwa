@@ -37,13 +37,21 @@ export function calculatePaint(
 
   const wallStartM = safeNonNegative(p.wallStartHeightM);
   const wallGeom = p.includeWalls
-    ? computeWallBandGeometry(room.walls, room.openings, p.selectedWallIds, wallStartM, 'full', unit)
+    ? computeWallBandGeometry(
+        room.walls,
+        room.openings,
+        p.selectedWallIds,
+        wallStartM,
+        'full',
+        unit,
+        room.columns,
+      )
     : null;
   const beamGeom = p.includeWalls
     ? computeBeamGeometry(room.beams, room.ceilingHeightM, unit)
     : null;
   const ceilingGeom = p.includeCeiling
-    ? computeFloorGeometry(room.floors, p.selectedFloorIds, unit)
+    ? computeFloorGeometry(room.floors, p.selectedFloorIds, unit, room.columns)
     : null;
   const stairGeom =
     p.includeStairSoffit || p.stairSideFaces > 0 || p.includeStairUnderWall

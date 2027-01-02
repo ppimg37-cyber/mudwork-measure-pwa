@@ -1,10 +1,14 @@
 import { useState } from 'react';
 import {
   BEAM_TYPE_LABELS,
+  COLUMN_TYPE_LABELS,
   computeBeamGeometry,
   computeFloorGeometry,
   computeOpeningFrameWaterproofGeometry,
   computeSingleBeamSqm,
+  computeSingleColumnExtraPerimeterM,
+  computeSingleColumnExtraWallSqm,
+  computeSingleColumnFloorDeductSqm,
   computeSingleOpeningFrameWaterproofSqm,
   computeSingleOpeningPerimeterM,
   computeWallGeometry,
@@ -17,6 +21,8 @@ import { reconcileRoomWallReferences } from '../../domain/roomHelpers';
 import type {
   BeamSurface,
   BeamType,
+  ColumnSurface,
+  ColumnType,
   FloorSurface,
   Opening,
   OpeningType,
@@ -89,10 +95,23 @@ export function RoomEditorSection({
   const [rectIncludeFloor, setRectIncludeFloor] = useState(true);
   const [confirmOverwriteRect, setConfirmOverwriteRect] = useState(false);
 
-  const wallGeom = computeWallGeometry(room.walls, room.openings, 'all', unit);
-  const floorGeom = computeFloorGeometry(room.floors, 'all', unit);
+  const wallGeom = computeWallGeometry(room.walls, room.openings, 'all', unit, room.columns);
+  const floorGeom = computeFloorGeometry(room.floors, 'all', unit, room.columns);
   const frameWpGeom = computeOpeningFrameWaterproofGeometry(room.openings, unit);
   const beamGeom = computeBeamGeometry(room.beams, room.ceilingHeightM, unit);
+  const totalColCount = (room.columns ?? []).reduce((s, c) => s + (c.count || 0), 0);
+  const totalColFloorDed = (room.columns ?? []).reduce(
+    (s, c) => s + computeSingleColumnFloorDeductSqm(c),
+    0,
+  );
+  const totalColExtraWall = (room.columns ?? []).reduce(
+    (s, c) => s + computeSingleColumnExtraWallSqm(c, 0, 'full'),
+    0,
+  );
+  const totalColExtraPerim = (room.columns ?? []).reduce(
+    (s, c) => s + computeSingleColumnExtraPerimeterM(c),
+    0,
+  );
 
   const commitApplyRect = () => {
     const newWalls = createRectangularWalls(rectLenM, rectWidM, rectHeightM);
@@ -264,6 +283,37 @@ export function RoomEditorSection({
     }));
   };
 
+  const addColumn = (colType: ColumnType) => {
+    const defaultH = room.floorClearHeightM || room.walls[0]?.heightM || 2.6;
+    const nextCol: ColumnSurface = {
+      id: generateId('col'),
+      type: colType,
+      name: colType === 'corner' ? '角柱' : '邊柱',
+      widthM: colType === 'corner' ? 0.4 : 0.5,
+      depthM: colType === 'corner' ? 0.4 : 0.3,
+      heightM: defaultH,
+      count: 1,
+    };
+    onChangeRoom((prev) => ({
+      ...prev,
+      columns: [...(prev.columns ?? []), nextCol],
+    }));
+  };
+
+  const updateColumn = (colId: string, patch: Partial<ColumnSurface>) => {
+    onChangeRoom((prev) => ({
+      ...prev,
+      columns: (prev.columns ?? []).map((c) => (c.id === colId ? { ...c, ...patch } : c)),
+    }));
+  };
+
+  const removeColumn = (colId: string) => {
+    onChangeRoom((prev) => ({
+      ...prev,
+      columns: (prev.columns ?? []).filter((c) => c.id !== colId),
+    }));
+  };
+
   return (
     <section className="card" aria-label="空間尺寸與洞口扣減">
       <div className="card-title-row">
@@ -298,6 +348,25 @@ export function RoomEditorSection({
       {wallGeom.deductionExceedsGross && (
         <div className="alert-warn">
           ⚠️ 洞口扣減面積（{formatNumber(wallGeom.deductionAreaSqm, 2)} m²）大於牆面總面積，請確認尺寸。
+        </div>
+      )}
+
+      {floorGeom.deductionExceedsGross && (
+        <div className="alert-warn">
+          ⚠️ 柱子佔用地坪面積（{formatNumber(floorGeom.deductionAreaSqm, 2)} m²）大於地坪總面積，請確認尺寸。
+        </div>
+      )}
+
+      {totalColCount > 0 && (
+        <div className="alert-info">
+          🏛️ 柱子修正（共 {formatNumber(totalColCount, 0)} 支）：
+          地坪已扣 <strong>{formatNumber(totalColFloorDed, 2)} m²</strong>
+          {totalColExtraWall > 0 && (
+            <>
+              ；邊柱左右側面牆面＋<strong>{formatNumber(totalColExtraWall, 2)} m²</strong>
+              （周長／翻邊＋<strong>{formatNumber(totalColExtraPerim, 2)} m</strong>）
+            </>
+          )}
         </div>
       )}
 
@@ -807,6 +876,114 @@ export function RoomEditorSection({
                 {edge ? '邊樑（1樑底＋1樑側）' : '中間樑（1樑底＋2樑側）'}：
                 <strong>{formatNumber(singleBeamArea, 2)} m²</strong>
                 {beamGeom.excludedByCeiling ? '（目前因有木作天花板暫不計入）' : '（已自動計入牆面粉刷／油漆）'}
+              </div>
+            </div>
+          );
+        })
+      )}
+
+      <hr className="divider" />
+
+      {/* Columns (corner columns deduct floor; edge columns add 2*depth*H to wall/perimeter & deduct floor) */}
+      <div className="card-title-row">
+        <h3>柱子（角柱／邊柱，{(room.columns ?? []).length} 筆）</h3>
+      </div>
+      <div className="chips-row">
+        <button type="button" className="chip" onClick={() => addColumn('corner')}>
+          ＋角柱（四邊角）
+        </button>
+        <button type="button" className="chip" onClick={() => addColumn('edge')}>
+          ＋邊柱（靠牆凸出）
+        </button>
+      </div>
+      {(room.columns ?? []).length === 0 ? (
+        <p className="muted" style={{ margin: 0 }}>
+          採外圍大尺丈量基準：<strong>角柱</strong>牆面淨增 0、自動扣地坪（寬×深）；<strong>邊柱</strong>自動加計左右兩側面（2×凸出深×高）至牆面／防水翻邊／加強帶並扣地坪。
+        </p>
+      ) : (
+        (room.columns ?? []).map((c) => {
+          const floorDed = computeSingleColumnFloorDeductSqm(c);
+          const extraWall = computeSingleColumnExtraWallSqm(c, 0, 'full');
+          const extraPerim = computeSingleColumnExtraPerimeterM(c);
+          return (
+            <div
+              key={c.id}
+              className="card"
+              style={{ padding: 10, background: 'var(--surface-alt)', borderWidth: 1 }}
+            >
+              <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                <select
+                  className="select"
+                  style={{ width: 'auto', minHeight: 38, padding: '6px 10px' }}
+                  aria-label="柱子類型"
+                  value={c.type}
+                  onChange={(e) => {
+                    const nextType = e.target.value as ColumnType;
+                    updateColumn(c.id, {
+                      type: nextType,
+                      name: nextType === 'corner' ? '角柱' : '邊柱',
+                    });
+                  }}
+                >
+                  <option value="corner">{COLUMN_TYPE_LABELS.corner}</option>
+                  <option value="edge">{COLUMN_TYPE_LABELS.edge}</option>
+                </select>
+                <input
+                  className="input"
+                  style={{ flex: 1, minHeight: 38 }}
+                  aria-label="柱子名稱"
+                  value={c.name}
+                  onChange={(e) => updateColumn(c.id, { name: e.target.value })}
+                />
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  style={{ minHeight: 38 }}
+                  onClick={() => removeColumn(c.id)}
+                >
+                  刪
+                </button>
+              </div>
+              <div className="grid-2">
+                <LengthInput
+                  label="柱寬（沿牆面寬）"
+                  meters={c.widthM}
+                  unit={unit}
+                  onChangeMeters={(val) => updateColumn(c.id, { widthM: val })}
+                />
+                <LengthInput
+                  label="凸出深度（往室內）"
+                  meters={c.depthM}
+                  unit={unit}
+                  onChangeMeters={(val) => updateColumn(c.id, { depthM: val })}
+                />
+                {c.type === 'edge' && (
+                  <LengthInput
+                    label="柱高"
+                    meters={c.heightM}
+                    unit={unit}
+                    onChangeMeters={(val) => updateColumn(c.id, { heightM: val })}
+                  />
+                )}
+                <NumericInput
+                  label="支數"
+                  value={c.count}
+                  unitLabel="支"
+                  onChange={(val) => updateColumn(c.id, { count: Math.max(1, Math.round(val || 1)) })}
+                />
+              </div>
+              <div className="muted" style={{ fontSize: 13 }}>
+                {c.type === 'corner' ? (
+                  <>
+                    角柱（牆面淨增 0）：地坪扣減 <strong>{formatNumber(floorDed, 2)} m²</strong>
+                  </>
+                ) : (
+                  <>
+                    邊柱：牆面＋<strong>{formatNumber(extraWall, 2)} m²</strong>（左右側面 2×深×高）、
+                    周長／翻邊＋<strong>{formatNumber(extraPerim, 2)} m</strong>、
+                    地坪扣減 <strong>{formatNumber(floorDed, 2)} m²</strong>
+                  </>
+                )}
               </div>
             </div>
           );

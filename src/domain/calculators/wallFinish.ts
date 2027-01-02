@@ -42,48 +42,6 @@ export function calculateWallFinish(
   const beamGeom = computeBeamGeometry(room.beams, room.ceilingHeightM, unit);
   const beamAreaSqm = beamGeom.netAreaSqm;
 
-  let tileGeom = null;
-  let paintGeom = null;
-
-  if (p.finishMode === 'paint_full') {
-    paintGeom = computeWallBandGeometry(
-      room.walls,
-      room.openings,
-      p.selectedWallIds,
-      0,
-      finishTop,
-      unit,
-    );
-  } else if (p.finishMode === 'tile_full') {
-    tileGeom = computeWallBandGeometry(
-      room.walls,
-      room.openings,
-      p.selectedWallIds,
-      0,
-      finishTop,
-      unit,
-    );
-  } else {
-    const rawSplit = safePositive(p.tileHeightM);
-    const splitH = hasCeilingCap ? Math.min(rawSplit, finishTop) : rawSplit;
-    tileGeom = computeWallBandGeometry(
-      room.walls,
-      room.openings,
-      p.selectedWallIds,
-      0,
-      splitH,
-      unit,
-    );
-    paintGeom = computeWallBandGeometry(
-      room.walls,
-      room.openings,
-      p.selectedWallIds,
-      splitH,
-      finishTop,
-      unit,
-    );
-  }
-
   const selectedWalls =
     p.selectedWallIds === 'all'
       ? room.walls
@@ -109,6 +67,53 @@ export function calculateWallFinish(
   const drywallWallIds: string[] | 'all' = !hasRc
     ? p.selectedWallIds
     : drywallWalls.map((w) => w.id);
+  const rcColumns = p.wallStructure === 'drywall' ? undefined : room.columns;
+
+  let tileGeom = null;
+  let paintGeom = null;
+
+  if (p.finishMode === 'paint_full') {
+    paintGeom = computeWallBandGeometry(
+      room.walls,
+      room.openings,
+      p.selectedWallIds,
+      0,
+      finishTop,
+      unit,
+      rcColumns,
+    );
+  } else if (p.finishMode === 'tile_full') {
+    tileGeom = computeWallBandGeometry(
+      room.walls,
+      room.openings,
+      p.selectedWallIds,
+      0,
+      finishTop,
+      unit,
+      rcColumns,
+    );
+  } else {
+    const rawSplit = safePositive(p.tileHeightM);
+    const splitH = hasCeilingCap ? Math.min(rawSplit, finishTop) : rawSplit;
+    tileGeom = computeWallBandGeometry(
+      room.walls,
+      room.openings,
+      p.selectedWallIds,
+      0,
+      splitH,
+      unit,
+      rcColumns,
+    );
+    paintGeom = computeWallBandGeometry(
+      room.walls,
+      room.openings,
+      p.selectedWallIds,
+      splitH,
+      finishTop,
+      unit,
+      rcColumns,
+    );
+  }
 
   const tileAreaSqm = tileGeom?.netAreaSqm ?? 0;
   const wallPaintAreaSqm = paintGeom?.netAreaSqm ?? 0;
@@ -160,6 +165,7 @@ export function calculateWallFinish(
       0,
       plasterTop,
       unit,
+      rcColumns,
     );
     const plasterAreaSqm = plasterGeom.netAreaSqm + beamAreaSqm;
     const thickCm = safePositive(p.plasterThicknessCm);
@@ -244,6 +250,7 @@ export function calculateWallFinish(
           paintBandBottom,
           finishTop,
           unit,
+          rcColumns,
         )
       : null;
 
@@ -358,6 +365,7 @@ export function calculateWallFinish(
       rcWallIds,
       wpRise,
       unit,
+      rcColumns,
     );
     const coats = Math.max(1, Math.round(safePositive(p.waterproofCoats) || 2));
     const wpCov = safePositive(p.waterproofCoverageSqmPerBucket);

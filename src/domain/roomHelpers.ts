@@ -424,6 +424,12 @@ export function cloneRoomWithFreshIds(source: Room, options: CloneRoomOptions = 
     id: generateId('beam'),
   }));
 
+  const nextColumns = cloned.columns?.map((c) => ({
+    ...c,
+    id: generateId('col'),
+    heightM: overrideH ?? c.heightM,
+  }));
+
   const nextStair = cloned.stair
     ? {
         ...cloned.stair,
@@ -489,6 +495,7 @@ export function cloneRoomWithFreshIds(source: Room, options: CloneRoomOptions = 
     floors: nextFloors,
     openings: nextOpenings,
     beams: nextBeams,
+    columns: nextColumns,
     stair: nextStair,
     workItems: nextWorkItems,
   };

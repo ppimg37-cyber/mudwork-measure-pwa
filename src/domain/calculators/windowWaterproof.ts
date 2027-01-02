@@ -66,8 +66,13 @@ export function calculateWindowWaterproof(
   ];
 
   if (p.includeCornerTape) {
-    const wallBaseTotalM = computeWallTotalLengthM(room.walls, p.selectedWallIds);
-    const wallBaseFormula = computeWallTotalLengthFormula(room.walls, p.selectedWallIds, unit);
+    const wallBaseTotalM = computeWallTotalLengthM(room.walls, p.selectedWallIds, room.columns);
+    const wallBaseFormula = computeWallTotalLengthFormula(
+      room.walls,
+      p.selectedWallIds,
+      unit,
+      room.columns,
+    );
     const tapeRollM = safePositive(p.tapeRollM) || 50;
     const tapeWaste = safeNonNegative(p.tapeWasteRate);
     const tapeNeedM = wallBaseTotalM * (1 + tapeWaste);

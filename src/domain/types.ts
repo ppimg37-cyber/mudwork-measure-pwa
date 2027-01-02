@@ -89,6 +89,22 @@ export interface BeamSurface {
   count: number;
 }
 
+export type ColumnType = 'corner' | 'edge';
+
+export interface ColumnSurface {
+  id: string;
+  type: ColumnType;
+  name: string;
+  /** Column width along the wall in meters (柱寬) */
+  widthM: number;
+  /** Column protrusion depth into the room in meters (凸出深度) */
+  depthM: number;
+  /** Column height in meters (defaults to room clear/wall height) */
+  heightM: number;
+  /** Number of columns */
+  count: number;
+}
+
 export interface Opening {
   id: string;
   type: OpeningType;
@@ -431,6 +447,8 @@ export interface Room {
   openings: Opening[];
   /** Optional structural beams (長邊樑/長中間樑/短邊樑/短中間樑); included in wall plaster/paint when no wood ceiling */
   beams?: BeamSurface[];
+  /** Optional structural columns (角柱/邊柱): corner deducts floor only; edge adds 2*depth*H to wall/perimeter & deducts floor */
+  columns?: ColumnSurface[];
   stair?: StairConfig;
   workItems: WorkItem[];
 }

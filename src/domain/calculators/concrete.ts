@@ -21,7 +21,7 @@ export function calculateConcrete(
   unit: Unit,
 ): WorkItemCalcResult {
   const p = item.params;
-  const geom = computeFloorGeometry(room.floors, p.selectedFloorIds, unit);
+  const geom = computeFloorGeometry(room.floors, p.selectedFloorIds, unit, room.columns);
   const wasteRate = safeNonNegative(p.wasteRate);
   const warnings: string[] = [];
 

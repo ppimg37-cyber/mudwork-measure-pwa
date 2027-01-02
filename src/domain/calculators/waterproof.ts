@@ -29,7 +29,7 @@ export function calculateWaterproof(
   const includeOpeningFrames = p.includeOpeningFrames ?? true;
 
   const floorGeom = p.includeFloor
-    ? computeFloorGeometry(room.floors, p.selectedFloorIds, unit)
+    ? computeFloorGeometry(room.floors, p.selectedFloorIds, unit, room.columns)
     : null;
   const wallGeom = p.includeWall
     ? computeWaterproofWallRiseGeometry(
@@ -38,6 +38,7 @@ export function calculateWaterproof(
         p.selectedWallIds,
         p.riseHeightM,
         unit,
+        room.columns,
       )
     : null;
   const frameGeom = includeOpeningFrames
