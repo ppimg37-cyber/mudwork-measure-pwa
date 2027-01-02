@@ -253,3 +253,108 @@ export function computeWaterproofWallRiseGeometry(
     selectedWallTotalLengthM,
   };
 }
+
+/**
+ * Computes wall net area within a vertical height band [fromHeightM, toHeightM]
+ * (e.g. lower wall tile 0..1.8m, upper wall paint 1.8m..full) with exact opening overlap.
+ */
+export function computeWallBandGeometry(
+  walls: WallSurface[],
+  openings: Opening[],
+  selectedWallIds: string[] | 'all',
+  fromHeightM: number,
+  toHeightM: number | 'full',
+  unit: Unit,
+): SurfaceGeometryResult {
+  const bandBottom = safeNonNegative(fromHeightM);
+  const fixedTop = toHeightM === 'full' ? null : safePositive(toHeightM);
+
+  if (bandBottom === 0 && fixedTop === null) {
+    return computeWallGeometry(walls, openings, selectedWallIds, unit);
+  }
+
+  const { selected, isPartial } = selectWalls(walls, selectedWallIds);
+  const selectedIdSet = new Set(selected.map((w) => w.id));
+
+  let grossAreaSqm = 0;
+  let maxBandTop = 0;
+  const wallParts: string[] = [];
+  const wallBandMap = new Map<string, { bottom: number; top: number }>();
+
+  for (const w of selected) {
+    const l = safePositive(w.lengthM);
+    const h = safePositive(w.heightM);
+    const top = fixedTop === null ? h : Math.min(h, fixedTop);
+    const effH = Math.max(0, top - bandBottom);
+    wallBandMap.set(w.id, { bottom: bandBottom, top });
+    if (top > maxBandTop) maxBandTop = top;
+    grossAreaSqm += l * effH;
+    wallParts.push(`${formatLength(l, unit)}×${formatLength(effH, unit)}`);
+  }
+
+  let deductionAreaSqm = 0;
+  let unassignedOpeningsWarningCount = 0;
+  const dedParts: string[] = [];
+
+  for (const o of openings) {
+    const w = safePositive(o.widthM);
+    const h = safePositive(o.heightM);
+    const count = safePositive(o.count);
+    const sill = safeNonNegative(o.sillHeightM);
+    if (w === 0 || h === 0 || count === 0) continue;
+
+    if (o.wallId === 'all_walls') {
+      if (isPartial) {
+        unassignedOpeningsWarningCount += 1;
+        continue;
+      }
+      const effectiveTop = fixedTop === null ? maxBandTop : fixedTop;
+      const overlapH = Math.max(0, Math.min(sill + h, effectiveTop) - Math.max(sill, bandBottom));
+      if (overlapH <= 0) continue;
+      deductionAreaSqm += w * overlapH * count;
+      const countLabel = count > 1 ? `×${formatNumber(count, 0)}` : '';
+      dedParts.push(
+        `${o.name}(${formatLength(w, unit)}×${formatLength(overlapH, unit)}${countLabel})`,
+      );
+    } else if (selectedIdSet.has(o.wallId)) {
+      const band = wallBandMap.get(o.wallId);
+      if (!band) continue;
+      const overlapH = Math.max(0, Math.min(sill + h, band.top) - Math.max(sill, band.bottom));
+      if (overlapH <= 0) continue;
+      deductionAreaSqm += w * overlapH * count;
+      const countLabel = count > 1 ? `×${formatNumber(count, 0)}` : '';
+      dedParts.push(
+        `${o.name}(${formatLength(w, unit)}×${formatLength(overlapH, unit)}${countLabel})`,
+      );
+    }
+  }
+
+  const deductionExceedsGross = deductionAreaSqm > grossAreaSqm + 1e-9;
+  const netAreaSqm = Math.max(0, grossAreaSqm - deductionAreaSqm);
+  const netPing = toPing(netAreaSqm);
+  const unitLabel = unit === 'cm' ? 'cm' : 'm';
+
+  let bandLabel: string;
+  if (bandBottom === 0 && fixedTop !== null) {
+    bandLabel = `貼高${formatLength(fixedTop, unit)}${unitLabel}`;
+  } else if (bandBottom > 0 && fixedTop === null) {
+    bandLabel = `${formatLength(bandBottom, unit)}${unitLabel}以上`;
+  } else {
+    bandLabel = `${formatLength(bandBottom, unit)}~${formatLength(fixedTop ?? 0, unit)}${unitLabel}`;
+  }
+
+  const wallExpr =
+    wallParts.length > 0 ? `牆面${bandLabel}(${wallParts.join(' + ')})` : '牆面(無)';
+  const dedExpr = dedParts.length > 0 ? ` - 扣${dedParts.join(' - 扣')}` : '';
+  const formulaText = `${wallExpr}${dedExpr} = ${formatNumber(netAreaSqm, 2)} m² (${formatNumber(netPing, 2)} 坪)`;
+
+  return {
+    grossAreaSqm,
+    deductionAreaSqm,
+    netAreaSqm,
+    netPing,
+    formulaText,
+    deductionExceedsGross,
+    unassignedOpeningsWarningCount,
+  };
+}

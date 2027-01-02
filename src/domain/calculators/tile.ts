@@ -1,6 +1,7 @@
 import {
   computeFloorGeometry,
-  computeWallGeometry,
+  computeWallBandGeometry,
+  formatLength,
   formatNumber,
   safeNonNegative,
   safePositive,
@@ -98,12 +99,17 @@ export function calculateTile(
   const isBoth = p.placement === 'both';
   const useSeparateFloorSpec = isBoth && p.sameTileForFloor === false && Boolean(p.floorTile);
 
+  const wallLimit = p.wallHeightLimitM ?? 'full';
   const wallGeom = includeWall
-    ? computeWallGeometry(room.walls, room.openings, p.selectedWallIds, unit)
+    ? computeWallBandGeometry(room.walls, room.openings, p.selectedWallIds, 0, wallLimit, unit)
     : null;
   const floorGeom = includeFloor
     ? computeFloorGeometry(room.floors, p.selectedFloorIds, unit)
     : null;
+  const heightTag =
+    includeWall && wallLimit !== 'full'
+      ? `（貼高${formatLength(wallLimit, unit)}${unit === 'cm' ? 'cm' : 'm'}）`
+      : '';
 
   const wallNetSqm = wallGeom?.netAreaSqm ?? 0;
   const floorNetSqm = floorGeom?.netAreaSqm ?? 0;
@@ -155,7 +161,7 @@ export function calculateTile(
       });
     }
 
-    title = item.label?.trim() || `貼壁磚(${wallBuilt.sizeLabel})＋地磚(${floorBuilt.sizeLabel})`;
+    title = item.label?.trim() || `貼壁磚(${wallBuilt.sizeLabel})${heightTag}＋地磚(${floorBuilt.sizeLabel})`;
     formulaText = `${wallGeom?.formulaText ?? ''}（壁磚 ${wallBuilt.sizeLabel}cm、損耗 ${formatNumber(wallBuilt.wasteRate * 100, 1)}%） ＋ ${floorGeom?.formulaText ?? ''}（地磚 ${floorBuilt.sizeLabel}cm、損耗 ${formatNumber(floorBuilt.wasteRate * 100, 1)}%）`;
   } else {
     const built = buildTileMaterialLine(p, p.placement, netAreaSqm, warnings);
@@ -185,7 +191,7 @@ export function calculateTile(
     if (wallGeom) exprParts.push(wallGeom.formulaText);
     if (floorGeom) exprParts.push(floorGeom.formulaText);
 
-    title = item.label?.trim() || `貼${built.displayName}`;
+    title = item.label?.trim() || `貼${built.displayName}${heightTag}`;
     formulaText = `${exprParts.join(' ＋ ')}；規格 ${built.sizeLabel}cm、損耗 ${formatNumber(built.wasteRate * 100, 1)}%`;
   }
 

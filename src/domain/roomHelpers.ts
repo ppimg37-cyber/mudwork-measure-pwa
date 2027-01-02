@@ -52,6 +52,21 @@ export function reconcileRoomWallReferences(room: Room, nextWalls: WallSurface[]
           ...wi,
           params: { ...p, selectedWallIds: cleanWallIds(p.selectedWallIds, validWallIds) },
         };
+      case 'stair_plaster':
+        return {
+          ...wi,
+          params: { ...p, selectedWallIds: cleanWallIds(p.selectedWallIds, validWallIds) },
+        };
+      case 'stair_tile':
+        return {
+          ...wi,
+          params: { ...p, selectedWallIds: cleanWallIds(p.selectedWallIds, validWallIds) },
+        };
+      case 'paint':
+        return {
+          ...wi,
+          params: { ...p, selectedWallIds: cleanWallIds(p.selectedWallIds, validWallIds) },
+        };
       case 'concrete':
         return wi;
     }
@@ -186,6 +201,59 @@ export function applyGlobalPresetsPreservingIdentity(
         meshWasteRate: presets.waterproof.meshWasteRate,
         tapeRollM: presets.waterproof.tapeRollM,
         tapeWasteRate: presets.waterproof.tapeWasteRate,
+      },
+    };
+  }
+
+  if (prev.type === 'stair_plaster' && fresh.type === 'stair_plaster') {
+    return {
+      ...workItem,
+      params: {
+        ...prev,
+        thicknessCm: presets.plaster.wallThicknessCm,
+        bagKgPerSqmPerCm: presets.plaster.bagKgPerSqmPerCm,
+        bagWeightKg: presets.plaster.bagWeightKg,
+        wasteRate: presets.plaster.wasteRate,
+      },
+    };
+  }
+
+  if (prev.type === 'stair_tile' && fresh.type === 'stair_tile') {
+    return {
+      ...workItem,
+      params: {
+        ...prev,
+        wasteRate: presets.stair.tileWasteRate,
+        adhesiveCoverageSqmPerBag: getRecommendedAdhesiveCoverage(
+          prev.tileWidthCm,
+          prev.tileHeightCm,
+          presets,
+        ),
+        adhesiveWasteRate: presets.tile.adhesiveWasteRate,
+        groutCoverageSqmPerBag: presets.tile.groutCoverage,
+        nosingLengthPerPieceM: presets.stair.nosingLengthM,
+        nosingWasteRate: presets.stair.nosingWasteRate,
+      },
+    };
+  }
+
+  if (prev.type === 'paint' && fresh.type === 'paint') {
+    const base1Gal =
+      prev.paintType === 'latex'
+        ? presets.paint.latex1GalCoverage
+        : prev.paintType === 'exterior_waterproof'
+          ? presets.paint.exterior1GalCoverage
+          : presets.paint.cement1GalCoverage;
+    const mult = prev.bucketSize === '5gal' ? 5 : 1;
+    return {
+      ...workItem,
+      params: {
+        ...prev,
+        coats: presets.paint.defaultCoats,
+        coverageSqmPerBucketPerCoat: base1Gal * mult,
+        wasteRate: presets.paint.wasteRate,
+        puttyCoverageSqmPerBucket: presets.paint.puttyCoverage,
+        primerCoverageSqmPerBucket: presets.paint.primer1GalCoverage * mult,
       },
     };
   }

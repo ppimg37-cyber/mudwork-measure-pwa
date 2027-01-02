@@ -15,7 +15,7 @@ interface QuickCalcPageProps {
   onToast: (msg: string) => void;
 }
 
-const WORK_TYPES: WorkItemType[] = ['brick', 'plaster', 'tile', 'concrete', 'waterproof'];
+const WORK_TYPES: WorkItemType[] = ['brick', 'plaster', 'tile', 'concrete', 'waterproof', 'paint'];
 
 export function QuickCalcPage({ onSavedToProject, onToast }: QuickCalcPageProps) {
   const { projects, globalPresets, createProject, addRoomToProject } = useAppState();
@@ -52,7 +52,8 @@ export function QuickCalcPage({ onSavedToProject, onToast }: QuickCalcPageProps)
       (params.surfaceTarget === 'floor' || params.surfaceTarget === 'both')) ||
     (params.type === 'tile' &&
       (params.placement === 'floor' || params.placement === 'both')) ||
-    (params.type === 'waterproof' && params.includeFloor);
+    (params.type === 'waterproof' && params.includeFloor) ||
+    (params.type === 'paint' && params.includeCeiling);
 
   const usesWall =
     params.type === 'brick' ||
@@ -60,7 +61,8 @@ export function QuickCalcPage({ onSavedToProject, onToast }: QuickCalcPageProps)
       (params.surfaceTarget === 'wall' || params.surfaceTarget === 'both')) ||
     (params.type === 'tile' &&
       (params.placement === 'wall' || params.placement === 'both')) ||
-    (params.type === 'waterproof' && params.includeWall);
+    (params.type === 'waterproof' && params.includeWall) ||
+    (params.type === 'paint' && params.includeWalls);
 
   const usesBothSurfaces = usesWall && usesFloor;
 

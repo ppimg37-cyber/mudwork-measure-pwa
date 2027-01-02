@@ -2,7 +2,53 @@ export type Unit = 'cm' | 'm';
 
 export type OpeningType = 'door' | 'window' | 'other';
 
-export type WorkItemType = 'brick' | 'plaster' | 'tile' | 'concrete' | 'waterproof';
+export type WorkItemType =
+  | 'brick'
+  | 'plaster'
+  | 'tile'
+  | 'concrete'
+  | 'waterproof'
+  | 'stair_plaster'
+  | 'stair_tile'
+  | 'paint';
+
+export type StairLayout = 'straight' | 'u_turn' | 'l_turn';
+
+export interface StairFlight {
+  id: string;
+  name: string;
+  /** Stair clear width in meters */
+  widthM: number;
+  /** Number of steps (risers) in this flight */
+  steps: number;
+  /** Single step tread depth in meters */
+  treadM: number;
+  /** Single step riser height in meters */
+  riserM: number;
+  /** Inclined slab waist thickness in meters (used for side-face calculation) */
+  waistThicknessM: number;
+}
+
+export interface StairLanding {
+  id: string;
+  name: string;
+  lengthM: number;
+  widthM: number;
+}
+
+export type UnderWallMode = 'auto_triangle' | 'custom' | 'none';
+
+export interface StairConfig {
+  layout: StairLayout;
+  /** Floor-to-floor height in meters (assists riser & stairwell wall generation) */
+  floorHeightM: number;
+  flights: StairFlight[];
+  landings: StairLanding[];
+  underWallMode: UnderWallMode;
+  customUnderWallWidthM: number;
+  customUnderWallHeightM: number;
+  underWallDoorDeductSqm: number;
+}
 
 export interface WallSurface {
   id: string;
@@ -89,6 +135,8 @@ export interface TileParams extends TileSpec {
   placement: TilePlacement;
   selectedWallIds: string[] | 'all';
   selectedFloorIds: string[] | 'all';
+  /** Wall tiling height limit in meters or 'full' (e.g. 1.8m wall tile + paint above) */
+  wallHeightLimitM?: number | 'full';
   /** When placement === 'both', true means wall & floor share the exact same tile spec */
   sameTileForFloor?: boolean;
   /** Independent floor tile spec when placement === 'both' and sameTileForFloor === false */
@@ -134,12 +182,81 @@ export interface WaterproofParams {
   tapeWasteRate: number;
 }
 
+export interface StairPlasterParams {
+  type: 'stair_plaster';
+  includeTreadRiser: boolean;
+  includeLandingTop: boolean;
+  includeSoffit: boolean;
+  includeLandingBottom: boolean;
+  sideFaces: 0 | 1 | 2;
+  includeUnderWall: boolean;
+  includeStairwellWalls: boolean;
+  selectedWallIds: string[] | 'all';
+  thicknessCm: number;
+  mortarMode: MortarMode;
+  mixRatio: MixRatioKey;
+  bagKgPerSqmPerCm: number;
+  bagWeightKg: number;
+  wasteRate: number;
+}
+
+export type StairTileCalcMode = 'area' | 'per_step';
+
+export interface StairTileParams extends TileSpec {
+  type: 'stair_tile';
+  calcMode: StairTileCalcMode;
+  includeTreadRiser: boolean;
+  includeLandingTop: boolean;
+  sideFaces: 0 | 1 | 2;
+  includeStairwellWalls: boolean;
+  selectedWallIds: string[] | 'all';
+  wallHeightLimitM?: number | 'full';
+  sameTileForRiser: boolean;
+  riserTile?: TileSpec;
+  includeAdhesive: boolean;
+  adhesiveWasteRate: number;
+  includeGrout: boolean;
+  groutCoverageSqmPerBag: number;
+  includeNosing: boolean;
+  nosingLengthPerPieceM: number;
+  nosingWasteRate: number;
+}
+
+export type PaintCategory = 'cement' | 'latex' | 'exterior_waterproof';
+export type PaintBucketSize = '1gal' | '5gal';
+
+export interface PaintParams {
+  type: 'paint';
+  includeWalls: boolean;
+  selectedWallIds: string[] | 'all';
+  /** Start painting height from floor in meters (0 = full wall, 1.8 = above 180cm wall tile) */
+  wallStartHeightM: number;
+  includeCeiling: boolean;
+  selectedFloorIds: string[] | 'all';
+  includeStairSoffit: boolean;
+  stairSideFaces: 0 | 1 | 2;
+  includeStairUnderWall: boolean;
+  paintType: PaintCategory;
+  colorName: string;
+  bucketSize: PaintBucketSize;
+  coverageSqmPerBucketPerCoat: number;
+  coats: number;
+  wasteRate: number;
+  includePutty: boolean;
+  puttyCoverageSqmPerBucket: number;
+  includePrimer: boolean;
+  primerCoverageSqmPerBucket: number;
+}
+
 export type WorkItemParams =
   | BrickParams
   | PlasterParams
   | TileParams
   | ConcreteParams
-  | WaterproofParams;
+  | WaterproofParams
+  | StairPlasterParams
+  | StairTileParams
+  | PaintParams;
 
 export interface WorkItem {
   id: string;
@@ -156,6 +273,7 @@ export interface Room {
   walls: WallSurface[];
   floors: FloorSurface[];
   openings: Opening[];
+  stair?: StairConfig;
   workItems: WorkItem[];
 }
 
@@ -225,6 +343,25 @@ export interface GlobalPresets {
     meshWasteRate: number;
     tapeRollM: number;
     tapeWasteRate: number;
+  };
+  stair: {
+    defaultFloorHeightCm: number;
+    defaultWidthCm: number;
+    defaultTreadCm: number;
+    defaultRiserCm: number;
+    defaultWaistCm: number;
+    tileWasteRate: number;
+    nosingLengthM: number;
+    nosingWasteRate: number;
+  };
+  paint: {
+    defaultCoats: number;
+    cement1GalCoverage: number;
+    latex1GalCoverage: number;
+    exterior1GalCoverage: number;
+    wasteRate: number;
+    puttyCoverage: number;
+    primer1GalCoverage: number;
   };
 }
 

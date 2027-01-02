@@ -4,7 +4,16 @@ import type { Project, Room, Unit, WorkItem } from './types';
 export const MAX_SHARE_URL_LENGTH = 6000;
 const MAX_DECODED_BYTES = 512 * 1024;
 const SHARE_PREFIX = '#share=';
-const VALID_WORK_ITEM_TYPES = new Set(['brick', 'plaster', 'tile', 'concrete', 'waterproof']);
+const VALID_WORK_ITEM_TYPES = new Set([
+  'brick',
+  'plaster',
+  'tile',
+  'concrete',
+  'waterproof',
+  'stair_plaster',
+  'stair_tile',
+  'paint',
+]);
 
 export interface SharePayload {
   v: 1;
@@ -311,6 +320,16 @@ export function rekeyRoomForMerge(room: Room, existingRoomNames: string[]): Room
         clonedParams.selectedFloorIds = remapIds(clonedParams.selectedFloorIds, floorIdMap);
         break;
       case 'waterproof':
+        clonedParams.selectedWallIds = remapIds(clonedParams.selectedWallIds, wallIdMap);
+        clonedParams.selectedFloorIds = remapIds(clonedParams.selectedFloorIds, floorIdMap);
+        break;
+      case 'stair_plaster':
+        clonedParams.selectedWallIds = remapIds(clonedParams.selectedWallIds, wallIdMap);
+        break;
+      case 'stair_tile':
+        clonedParams.selectedWallIds = remapIds(clonedParams.selectedWallIds, wallIdMap);
+        break;
+      case 'paint':
         clonedParams.selectedWallIds = remapIds(clonedParams.selectedWallIds, wallIdMap);
         clonedParams.selectedFloorIds = remapIds(clonedParams.selectedFloorIds, floorIdMap);
         break;

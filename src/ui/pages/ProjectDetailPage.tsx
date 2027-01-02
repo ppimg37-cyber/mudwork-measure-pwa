@@ -3,6 +3,7 @@ import {
   createDefaultFloorTileSpec,
   WORK_ITEM_LABELS,
 } from '../../domain/presets';
+import { createDefaultStairConfig } from '../../domain/stairGeometry';
 import type { Project, Room, TilePlacement, Unit, WorkItem, WorkItemType } from '../../domain/types';
 import { useAppState } from '../../state/AppContext';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -60,7 +61,11 @@ export function ProjectDetailPage({
 
   const handleAddRoom = (e: React.FormEvent) => {
     e.preventDefault();
-    const room = createDefaultRoom(newRoomName || `空間 ${project.rooms.length + 1}`);
+    const finalName = newRoomName.trim() || `空間 ${project.rooms.length + 1}`;
+    const room = createDefaultRoom(finalName);
+    if (finalName.includes('樓梯')) {
+      room.stair = createDefaultStairConfig('u_turn');
+    }
     updateProject(project.id, (prev) => ({
       ...prev,
       rooms: [...prev.rooms, room],
@@ -107,6 +112,10 @@ export function ProjectDetailPage({
     }
     updateActiveRoom((prev) => ({
       ...prev,
+      stair:
+        (type === 'stair_plaster' || type === 'stair_tile') && !prev.stair
+          ? createDefaultStairConfig('u_turn')
+          : prev.stair,
       workItems: [...prev.workItems, item],
     }));
     const label =
@@ -244,6 +253,7 @@ export function ProjectDetailPage({
                     '客房',
                     '儲藏室',
                     '走道',
+                    '樓梯間',
                   ].map((preset) => (
                     <button
                       key={preset}
@@ -333,6 +343,27 @@ export function ProjectDetailPage({
                       onClick={() => handleAddWorkItem('tile', 'both')}
                     >
                       ＋壁＋地磁磚
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => handleAddWorkItem('paint')}
+                    >
+                      ＋油漆塗刷
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => handleAddWorkItem('stair_plaster')}
+                    >
+                      ＋樓梯粉刷
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => handleAddWorkItem('stair_tile')}
+                    >
+                      ＋樓梯貼磚
                     </button>
                   </div>
                 </section>

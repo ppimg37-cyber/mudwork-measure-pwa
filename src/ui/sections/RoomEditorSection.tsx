@@ -10,6 +10,7 @@ import { createRectangularWalls, generateId } from '../../storage/repository';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LengthInput, NumericInput } from '../components/NumericInput';
 import { QuickChips } from '../components/QuickChips';
+import { StairEditorSection } from './StairEditorSection';
 
 interface RoomEditorSectionProps {
   room: Room;
@@ -477,6 +478,15 @@ export function RoomEditorSection({
           </div>
         </div>
       ))}
+
+      <hr className="divider" />
+
+      <StairEditorSection
+        room={room}
+        unit={unit}
+        onChangeRoom={onChangeRoom}
+        onToast={onToast}
+      />
 
       <ConfirmDialog
         open={confirmOverwriteRect}

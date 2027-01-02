@@ -217,7 +217,16 @@ function isFiniteNumber(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
-const VALID_WORK_ITEM_TYPES = new Set(['brick', 'plaster', 'tile', 'concrete', 'waterproof']);
+const VALID_WORK_ITEM_TYPES = new Set([
+  'brick',
+  'plaster',
+  'tile',
+  'concrete',
+  'waterproof',
+  'stair_plaster',
+  'stair_tile',
+  'paint',
+]);
 
 function validateGlobalPresets(raw: unknown): GlobalPresets | null {
   if (raw === undefined) return structuredClone(DEFAULT_GLOBAL_PRESETS);
@@ -272,6 +281,8 @@ function validateGlobalPresets(raw: unknown): GlobalPresets | null {
     d.concrete.mix124 = { cementBags: m.cementBags, sandM3: m.sandM3, gravelM3: m.gravelM3 };
   }
   if (!copyNumericFields(d.waterproof, raw.waterproof)) return null;
+  if (!copyNumericFields(d.stair, raw.stair)) return null;
+  if (!copyNumericFields(d.paint, raw.paint)) return null;
 
   return d;
 }

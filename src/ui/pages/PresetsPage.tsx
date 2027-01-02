@@ -210,6 +210,54 @@ export function PresetsPage({ onToast }: PresetsPageProps) {
             />
           </div>
         </section>
+
+        <section className="card">
+          <h2>6. 樓梯預設參數</h2>
+          <div className="grid-2">
+            <NumericInput
+              label="樓梯磁磚預設損耗"
+              value={Number((globalPresets.stair.tileWasteRate * 100).toFixed(1))}
+              unitLabel="%"
+              onChange={(v) => patch((d) => { d.stair.tileWasteRate = v / 100; })}
+            />
+            <NumericInput
+              label="止滑條預設單支長度"
+              value={globalPresets.stair.nosingLengthM}
+              unitLabel="m/支"
+              onChange={(v) => patch((d) => { d.stair.nosingLengthM = v; })}
+            />
+          </div>
+        </section>
+
+        <section className="card">
+          <h2>7. 油漆預設參數（1 加侖基準）</h2>
+          <div className="grid-2">
+            <NumericInput
+              label="水泥漆單道覆蓋"
+              value={globalPresets.paint.cement1GalCoverage}
+              unitLabel="m²/桶"
+              onChange={(v) => patch((d) => { d.paint.cement1GalCoverage = v; })}
+            />
+            <NumericInput
+              label="乳膠漆單道覆蓋"
+              value={globalPresets.paint.latex1GalCoverage}
+              unitLabel="m²/桶"
+              onChange={(v) => patch((d) => { d.paint.latex1GalCoverage = v; })}
+            />
+            <NumericInput
+              label="批土(20kg)覆蓋"
+              value={globalPresets.paint.puttyCoverage}
+              unitLabel="m²/桶"
+              onChange={(v) => patch((d) => { d.paint.puttyCoverage = v; })}
+            />
+            <NumericInput
+              label="預設塗刷道數"
+              value={globalPresets.paint.defaultCoats}
+              unitLabel="道"
+              onChange={(v) => patch((d) => { d.paint.defaultCoats = Math.max(1, Math.round(v)); })}
+            />
+          </div>
+        </section>
       </main>
 
       <ConfirmDialog
