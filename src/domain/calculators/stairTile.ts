@@ -256,21 +256,18 @@ export function calculateStairTile(
   }
 
   if (p.includeNosing && stairGeom.nosingTotalLengthM > 0) {
-    const lenPerPiece = safePositive(p.nosingLengthPerPieceM) || 2.4;
     const nosingWaste = safeNonNegative(p.nosingWasteRate);
     const needLengthM = stairGeom.nosingTotalLengthM * (1 + nosingWaste);
-    const rawPieces = needLengthM / lenPerPiece;
-    const specLabel = `${formatNumber(lenPerPiece, 1)}m/支`;
     materials.push({
-      aggregationKey: `收邊材|樓梯止滑條／收邊條|${specLabel}|支`,
+      aggregationKey: '收邊材|樓梯止滑條／收邊條|總長度|m',
       category: '收邊材',
       name: '樓梯止滑條／收邊條',
-      spec: specLabel,
-      rawQty: rawPieces,
-      displayQty: roundByStrategy(rawPieces, 'ceil_int'),
-      unit: '支',
-      rounding: 'ceil_int',
-      formulaNote: `總長 ${formatNumber(stairGeom.nosingTotalLengthM, 2)} m × (1 + ${formatNumber(nosingWaste * 100, 1)}%) = ${formatNumber(needLengthM, 2)} m ÷ ${specLabel}`,
+      spec: '總長度',
+      rawQty: needLengthM,
+      displayQty: roundByStrategy(needLengthM, 'ceil_0_1'),
+      unit: 'm',
+      rounding: 'ceil_0_1',
+      formulaNote: `每階前緣總長 ${formatNumber(stairGeom.nosingTotalLengthM, 2)} m × (1 + ${formatNumber(nosingWaste * 100, 1)}%) = ${formatNumber(needLengthM, 2)} m`,
     });
   }
 

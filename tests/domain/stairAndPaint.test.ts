@@ -178,10 +178,11 @@ describe('stair plaster, stair tile (with nosing & per-step mode), and paint cal
     const riserMat = tileMats.find((m) => m.name.includes('三洋'));
     expect(riserMat?.rawQty).toBeCloseTo(31.5, 3);
 
-    // Nosing: 16.5m * 1.05 = 17.325m / 2.4m = 7.21875 -> 8 pcs
+    // Nosing: 16.5m * 1.05 = 17.325m -> 17.4 m
     const nosing = res.materials.find((m) => m.name.includes('止滑條'));
-    expect(nosing?.rawQty).toBeCloseTo((16.5 * 1.05) / 2.4, 4);
-    expect(nosing?.displayQty).toBe(8);
+    expect(nosing?.rawQty).toBeCloseTo(16.5 * 1.05, 4);
+    expect(nosing?.displayQty).toBeCloseTo(17.4, 4);
+    expect(nosing?.unit).toBe('m');
   });
 
   it('calculates wall/ceiling/stair-soffit paint with coats, putty, primer, and aggregates with JSON/handover round-trip', async () => {

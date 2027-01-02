@@ -1257,21 +1257,8 @@ export function WorkItemParamsForm({
                 checked={p.includeNosing}
                 onChange={(e) => update({ includeNosing: e.target.checked })}
               />
-              <span>計算樓梯止滑條／樓梯鼻收邊條（每階前緣）</span>
+              <span>計算樓梯止滑條／樓梯鼻收邊條長度（每階前緣總長，單位 m）</span>
             </label>
-            {p.includeNosing && (
-              <div className="field">
-                <label>止滑條單支長度</label>
-                <QuickChips
-                  options={[
-                    { label: '2.4 m/支', value: 2.4, active: p.nosingLengthPerPieceM === 2.4 },
-                    { label: '2.5 m/支', value: 2.5, active: p.nosingLengthPerPieceM === 2.5 },
-                    { label: '3.0 m/支', value: 3.0, active: p.nosingLengthPerPieceM === 3.0 },
-                  ]}
-                  onSelect={(val) => update({ nosingLengthPerPieceM: val })}
-                />
-              </div>
-            )}
 
             <div className="grid-2">
               <label className="checkbox-row">
