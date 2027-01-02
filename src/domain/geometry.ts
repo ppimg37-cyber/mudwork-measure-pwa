@@ -714,3 +714,148 @@ export function computeOpeningFrameWaterproofGeometry(
     formulaText,
   };
 }
+
+export interface WallTileMetalTrimOptions {
+  includeDoors: boolean;
+  includeWindows: boolean;
+  includeColumns: boolean;
+  extraLengthM?: number;
+}
+
+export interface WallTileMetalTrimGeometryResult {
+  doorLengthM: number;
+  windowLengthM: number;
+  columnLengthM: number;
+  extraLengthM: number;
+  totalLengthM: number;
+  formulaText: string;
+}
+
+/**
+ * Computes total metal edge trim (金屬收邊條) length in meters for wall tiling:
+ * - Door frames: 3 edges (2 jambs + top header within tile height)
+ * - Window frames: 4 edges (top + bottom + 2 jambs within tile height)
+ * - Column sharp corners (陽角): corner column = 1 edge, edge column = 2 edges (capped by tile height)
+ * - Optional extra manual length (e.g. half-wall top edge or niche)
+ */
+export function computeWallTileMetalTrimGeometry(
+  walls: WallSurface[],
+  openings: Opening[],
+  columns: ColumnSurface[] | undefined,
+  selectedWallIds: string[] | 'all',
+  tileTopHeightM: number | 'full',
+  options: WallTileMetalTrimOptions,
+  unit: Unit,
+): WallTileMetalTrimGeometryResult {
+  const { selected, isPartial } = selectWalls(walls, selectedWallIds);
+  const selectedIdSet = new Set(selected.map((w) => w.id));
+  const fixedTop = tileTopHeightM === 'full' ? null : safePositive(tileTopHeightM);
+  const maxWallH = selected.reduce((m, w) => Math.max(m, safePositive(w.heightM)), 0);
+  const unitLabel = unit === 'cm' ? 'cm' : 'm';
+
+  let doorLengthM = 0;
+  let windowLengthM = 0;
+  let columnLengthM = 0;
+  const parts: string[] = [];
+
+  for (const o of openings) {
+    const isDoor = o.type === 'door';
+    const isWindow = o.type === 'window';
+    if (isDoor && !options.includeDoors) continue;
+    if (isWindow && !options.includeWindows) continue;
+    if (!isDoor && !isWindow) continue;
+
+    if (o.wallId === 'all_walls') {
+      if (isPartial) continue;
+    } else if (!selectedIdSet.has(o.wallId)) {
+      continue;
+    }
+
+    const w = safePositive(o.widthM);
+    const h = safePositive(o.heightM);
+    const c = safePositive(o.count);
+    const sill = safeNonNegative(o.sillHeightM);
+    if (w === 0 || h === 0 || c === 0) continue;
+
+    const boundWall = o.wallId === 'all_walls' ? undefined : selected.find((x) => x.id === o.wallId);
+    const refWallH = boundWall ? safePositive(boundWall.heightM) : maxWallH;
+    const effTop =
+      fixedTop === null ? (refWallH > 0 ? refWallH : sill + h) : refWallH > 0 ? Math.min(refWallH, fixedTop) : fixedTop;
+
+    const overlapH = Math.max(0, Math.min(sill + h, effTop) - sill);
+    if (overlapH <= 0) continue;
+
+    const countLabel = c > 1 ? `×${formatNumber(c, 0)}` : '';
+    const hasTop = sill + h <= effTop + 1e-6;
+
+    if (isDoor) {
+      const perUnit = 2 * overlapH + (hasTop ? w : 0);
+      const len = perUnit * c;
+      doorLengthM += len;
+      if (hasTop) {
+        parts.push(
+          `${o.name}(${formatLength(w, unit)}+2×${formatLength(overlapH, unit)}${countLabel})`,
+        );
+      } else {
+        parts.push(`${o.name}立邊(2×${formatLength(overlapH, unit)}${countLabel})`);
+      }
+    } else if (isWindow) {
+      const hasBottom = sill < effTop - 1e-6;
+      const horizCount = (hasTop ? 1 : 0) + (hasBottom ? 1 : 0);
+      const perUnit = horizCount * w + 2 * overlapH;
+      const len = perUnit * c;
+      windowLengthM += len;
+      if (horizCount === 2) {
+        parts.push(
+          `${o.name}(2×(${formatLength(w, unit)}+${formatLength(overlapH, unit)})${countLabel})`,
+        );
+      } else if (horizCount === 1) {
+        parts.push(
+          `${o.name}(${formatLength(w, unit)}+2×${formatLength(overlapH, unit)}${countLabel})`,
+        );
+      } else {
+        parts.push(`${o.name}立邊(2×${formatLength(overlapH, unit)}${countLabel})`);
+      }
+    }
+  }
+
+  if (options.includeColumns && selected.length > 0 && columns && columns.length > 0) {
+    for (const col of columns) {
+      const h = safePositive(col.heightM) || maxWallH;
+      const c = safePositive(col.count);
+      if (h === 0 || c === 0) continue;
+      const effH = fixedTop === null ? h : Math.min(h, fixedTop);
+      if (effH <= 0) continue;
+      const cornersPerCol = col.type === 'edge' ? 2 : 1;
+      const len = cornersPerCol * effH * c;
+      columnLengthM += len;
+      const countLabel = c > 1 ? `×${formatNumber(c, 0)}` : '';
+      const label = col.name?.trim() || (col.type === 'edge' ? '邊柱' : '角柱');
+      const expr =
+        cornersPerCol === 2
+          ? `2×${formatLength(effH, unit)}${countLabel}`
+          : `${formatLength(effH, unit)}${countLabel}`;
+      parts.push(`${label}${cornersPerCol}角(${expr})`);
+    }
+  }
+
+  const extraLengthM = safeNonNegative(options.extraLengthM ?? 0);
+  if (extraLengthM > 0) {
+    parts.push(`其他收邊(${formatLength(extraLengthM, unit)})`);
+  }
+
+  const totalLengthM = doorLengthM + windowLengthM + columnLengthM + extraLengthM;
+  const formulaText =
+    parts.length > 0
+      ? `金屬收邊條[${unitLabel}](${parts.join(' + ')}) = ${formatNumber(totalLengthM, 2)} m`
+      : '金屬收邊條 0 m';
+
+  return {
+    doorLengthM,
+    windowLengthM,
+    columnLengthM,
+    extraLengthM,
+    totalLengthM,
+    formulaText,
+  };
+}

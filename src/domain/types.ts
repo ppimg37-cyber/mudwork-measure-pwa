@@ -196,6 +196,13 @@ export interface TileParams extends TileSpec {
   floorBedMixRatio?: MixRatioKey;
   /** Floor mortar bed waste rate (default 0.05) */
   floorBedWasteRate?: number;
+  /** Optional wall tile metal edge trim (金屬收邊條: door frames, window frames, column corners) */
+  includeMetalTrim?: boolean;
+  metalTrimIncludeDoors?: boolean;
+  metalTrimIncludeWindows?: boolean;
+  metalTrimIncludeColumns?: boolean;
+  metalTrimExtraLengthM?: number;
+  metalTrimWasteRate?: number;
 }
 
 export type ConcreteThicknessMode = 'fixed' | 'slope';
@@ -364,6 +371,13 @@ export interface WallFinishParams {
   adhesiveWasteRate: number;
   includeGrout: boolean;
   groutCoverageSqmPerBag: number;
+  /** Optional wall tile metal edge trim (金屬收邊條: door frames, window frames, column corners) */
+  includeMetalTrim?: boolean;
+  metalTrimIncludeDoors?: boolean;
+  metalTrimIncludeWindows?: boolean;
+  metalTrimIncludeColumns?: boolean;
+  metalTrimExtraLengthM?: number;
+  metalTrimWasteRate?: number;
 }
 
 export interface FloorTileSystemParams {

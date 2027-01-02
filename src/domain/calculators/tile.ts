@@ -2,6 +2,7 @@ import { DEFAULT_GLOBAL_PRESETS } from '../presets';
 import {
   computeFloorGeometry,
   computeWallBandGeometry,
+  computeWallTileMetalTrimGeometry,
   formatLength,
   formatNumber,
   safeNonNegative,
@@ -301,6 +302,43 @@ export function calculateTile(
       title = `${title}＋地坪打底(${formatNumber(bedThickCm, 1)}cm)`;
     }
     formulaText = `${formulaText}；含地坪打底 ${formatNumber(floorNetSqm, 2)} m² × ${formatNumber(bedThickCm, 1)}cm（損耗 ${formatNumber(bedWaste * 100, 1)}%）→ ${formatNumber(floorBedVolumeM3, 3)} m³`;
+  }
+
+  if (includeWall && p.includeMetalTrim) {
+    const trimGeom = computeWallTileMetalTrimGeometry(
+      room.walls,
+      room.openings,
+      room.columns,
+      p.selectedWallIds,
+      wallLimit,
+      {
+        includeDoors: p.metalTrimIncludeDoors ?? true,
+        includeWindows: p.metalTrimIncludeWindows ?? true,
+        includeColumns: p.metalTrimIncludeColumns ?? true,
+        extraLengthM: p.metalTrimExtraLengthM ?? 0,
+      },
+      unit,
+    );
+    const trimWaste = safeNonNegative(p.metalTrimWasteRate ?? 0.05);
+    const rawTrimM = trimGeom.totalLengthM * (1 + trimWaste);
+    if (trimGeom.totalLengthM <= 0) {
+      warnings.push('已勾選金屬收邊條，但目前沒有門框、窗框、柱子或自訂長度可計入。');
+    }
+    materials.push({
+      aggregationKey: '磁磚輔材|金屬收邊條|門框／窗框／柱子陽角|m',
+      category: '磁磚輔材',
+      name: '金屬收邊條',
+      spec: '門框／窗框／柱子陽角',
+      rawQty: rawTrimM,
+      displayQty: roundByStrategy(rawTrimM, 'ceil_0_1'),
+      unit: 'm',
+      rounding: 'ceil_0_1',
+      formulaNote: `${trimGeom.formulaText} × (1 + ${formatNumber(trimWaste * 100, 1)}%)`,
+    });
+    if (!item.label?.trim()) {
+      title = `${title}＋金屬收邊條`;
+    }
+    formulaText = `${formulaText}；${trimGeom.formulaText}`;
   }
 
   return {

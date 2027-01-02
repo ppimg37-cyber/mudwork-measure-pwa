@@ -1,6 +1,7 @@
 import {
   computeBeamGeometry,
   computeWallBandGeometry,
+  computeWallTileMetalTrimGeometry,
   computeWaterproofWallRiseGeometry,
   formatLength,
   formatNumber,
@@ -71,6 +72,7 @@ export function calculateWallFinish(
 
   let tileGeom = null;
   let paintGeom = null;
+  let tileTopHeightM: number | 'full' = finishTop;
 
   if (p.finishMode === 'paint_full') {
     paintGeom = computeWallBandGeometry(
@@ -83,6 +85,7 @@ export function calculateWallFinish(
       rcColumns,
     );
   } else if (p.finishMode === 'tile_full') {
+    tileTopHeightM = finishTop;
     tileGeom = computeWallBandGeometry(
       room.walls,
       room.openings,
@@ -95,6 +98,7 @@ export function calculateWallFinish(
   } else {
     const rawSplit = safePositive(p.tileHeightM);
     const splitH = hasCeilingCap ? Math.min(rawSplit, finishTop) : rawSplit;
+    tileTopHeightM = splitH;
     tileGeom = computeWallBandGeometry(
       room.walls,
       room.openings,
@@ -554,6 +558,41 @@ export function calculateWallFinish(
         unit: '包',
         rounding: 'ceil_int',
         formulaNote: `牆面貼磚 ${formatNumber(tileAreaSqm, 2)} m² ÷ ${formatNumber(groutCov, 1)} m²/包`,
+      });
+    }
+
+    if (p.includeMetalTrim) {
+      const trimGeom = computeWallTileMetalTrimGeometry(
+        room.walls,
+        room.openings,
+        room.columns,
+        p.selectedWallIds,
+        tileTopHeightM,
+        {
+          includeDoors: p.metalTrimIncludeDoors ?? true,
+          includeWindows: p.metalTrimIncludeWindows ?? true,
+          includeColumns: p.metalTrimIncludeColumns ?? true,
+          extraLengthM: p.metalTrimExtraLengthM ?? 0,
+        },
+        unit,
+      );
+      const trimWaste = safeNonNegative(p.metalTrimWasteRate ?? 0.05);
+      const rawTrimM = trimGeom.totalLengthM * (1 + trimWaste);
+      if (trimGeom.totalLengthM <= 0) {
+        warnings.push('已勾選金屬收邊條，但目前沒有門框、窗框、柱子或自訂長度可計入。');
+      }
+      stepTags.push('金屬收邊條');
+      formulaParts.push(trimGeom.formulaText);
+      materials.push({
+        aggregationKey: '磁磚輔材|金屬收邊條|門框／窗框／柱子陽角|m',
+        category: '磁磚輔材',
+        name: '金屬收邊條',
+        spec: '門框／窗框／柱子陽角',
+        rawQty: rawTrimM,
+        displayQty: roundByStrategy(rawTrimM, 'ceil_0_1'),
+        unit: 'm',
+        rounding: 'ceil_0_1',
+        formulaNote: `${trimGeom.formulaText} × (1 + ${formatNumber(trimWaste * 100, 1)}%)`,
       });
     }
   }

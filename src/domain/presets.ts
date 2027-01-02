@@ -222,6 +222,12 @@ export function createDefaultWorkItemParams(
         floorBedMortarMode: 'self_mix',
         floorBedMixRatio: '1:3',
         floorBedWasteRate: p.plaster.wasteRate,
+        includeMetalTrim: false,
+        metalTrimIncludeDoors: true,
+        metalTrimIncludeWindows: true,
+        metalTrimIncludeColumns: true,
+        metalTrimExtraLengthM: 0,
+        metalTrimWasteRate: 0.05,
       };
     }
     case 'concrete':
@@ -391,6 +397,12 @@ export function createDefaultWorkItemParams(
         adhesiveWasteRate: p.tile.adhesiveWasteRate,
         includeGrout: true,
         groutCoverageSqmPerBag: p.tile.groutCoverage,
+        includeMetalTrim: false,
+        metalTrimIncludeDoors: true,
+        metalTrimIncludeWindows: true,
+        metalTrimIncludeColumns: true,
+        metalTrimExtraLengthM: 0,
+        metalTrimWasteRate: 0.05,
       };
     }
     case 'floor_tile_system': {

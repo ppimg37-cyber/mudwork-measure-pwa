@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { calculateFloorTileSystem, calculateWallFinish } from '../../src/domain/calculators';
+import {
+  calculateFloorTileSystem,
+  calculateTile,
+  calculateWallFinish,
+} from '../../src/domain/calculators';
 import {
   computeFloorGeometry,
   computeWallBandGeometry,
   computeWallGeometry,
+  computeWallTileMetalTrimGeometry,
   computeWallTotalLengthM,
   computeWaterproofWallRiseGeometry,
 } from '../../src/domain/geometry';
@@ -13,6 +18,7 @@ import type {
   ColumnSurface,
   FloorTileSystemParams,
   Room,
+  TileParams,
   WallFinishParams,
   WorkItem,
 } from '../../src/domain/types';
@@ -151,5 +157,91 @@ describe('Corner and edge column geometry & calculators', () => {
     expect(cloned.columns).toHaveLength(1);
     expect(cloned.columns?.[0].id).not.toBe('c1');
     expect(cloned.columns?.[0].heightM).toBe(3.0);
+  });
+
+  it('computes wall tile metal edge trim for door frames (3 edges), window frames (4 edges), and column corners', () => {
+    const room = makeRoomWithColumns(
+      [
+        { id: 'c1', type: 'corner', name: '角柱', widthM: 0.4, depthM: 0.4, heightM: 2.8, count: 1 },
+        { id: 'c2', type: 'edge', name: '邊柱', widthM: 0.5, depthM: 0.3, heightM: 2.8, count: 1 },
+      ],
+      2.4, // ceiling 2.4m -> finishTop 2.5m
+    );
+    room.openings = [
+      {
+        id: 'o1',
+        type: 'door',
+        name: '浴室門',
+        widthM: 0.85,
+        heightM: 2.1,
+        count: 1,
+        sillHeightM: 0,
+        wallId: 'all_walls',
+      },
+      {
+        id: 'o2',
+        type: 'window',
+        name: '衛浴窗',
+        widthM: 0.6,
+        heightM: 0.9,
+        count: 1,
+        sillHeightM: 0.9,
+        wallId: 'all_walls',
+      },
+    ];
+
+    // Full ceiling+10cm (2.5m):
+    // Door (3 edges): 0.85 + 2*2.1 = 5.05 m
+    // Window (4 edges): 2*(0.6 + 0.9) = 3.0 m
+    // Corner col (1 corner): 2.5 m; Edge col (2 corners): 2*2.5 = 5.0 m -> columns = 7.5 m
+    // Total = 5.05 + 3.0 + 7.5 = 15.55 m
+    const trimGeom = computeWallTileMetalTrimGeometry(
+      room.walls,
+      room.openings,
+      room.columns,
+      'all',
+      2.5,
+      { includeDoors: true, includeWindows: true, includeColumns: true, extraLengthM: 0 },
+      'cm',
+    );
+    expect(trimGeom.doorLengthM).toBeCloseTo(5.05, 4);
+    expect(trimGeom.windowLengthM).toBeCloseTo(3.0, 4);
+    expect(trimGeom.columnLengthM).toBeCloseTo(7.5, 4);
+    expect(trimGeom.totalLengthM).toBeCloseTo(15.55, 4);
+
+    // Wall finish tile_full with metal trim (5% waste): 15.55 * 1.05 = 16.3275 -> display 16.4 m
+    const wfParams = createDefaultWorkItemParams('wall_finish', DEFAULT_GLOBAL_PRESETS) as WallFinishParams;
+    wfParams.finishMode = 'tile_full';
+    wfParams.includeTile = true;
+    wfParams.includeMetalTrim = true;
+    wfParams.metalTrimWasteRate = 0.05;
+    const wfRes = calculateWallFinish(
+      room,
+      { id: 'wi-wf', type: 'wall_finish', enabled: true, params: wfParams },
+      'cm',
+    );
+    const wfTrim = wfRes.materials.find((m) => m.name === '金屬收邊條');
+    expect(wfTrim?.rawQty).toBeCloseTo(15.55 * 1.05, 4);
+    expect(wfTrim?.displayQty).toBeCloseTo(16.4, 4);
+    expect(wfTrim?.unit).toBe('m');
+
+    // Half-height tile (1.8m):
+    // Door (top 2.1m > 1.8m -> 2 jambs only): 2*1.8 = 3.6 m
+    // Window (0.9..1.8m -> full 4 edges): 3.0 m
+    // Columns (1 + 2 = 3 corners * 1.8m): 5.4 m
+    // Total = 12.0 m; with 0% waste = 12.0 m
+    const tileParams = createDefaultWorkItemParams('tile', DEFAULT_GLOBAL_PRESETS) as TileParams;
+    tileParams.placement = 'wall';
+    tileParams.wallHeightLimitM = 1.8;
+    tileParams.includeMetalTrim = true;
+    tileParams.metalTrimWasteRate = 0;
+    const tileRes = calculateTile(
+      room,
+      { id: 'wi-tile', type: 'tile', enabled: true, params: tileParams },
+      'cm',
+    );
+    const tileTrim = tileRes.materials.find((m) => m.name === '金屬收邊條');
+    expect(tileTrim?.rawQty).toBeCloseTo(12.0, 4);
+    expect(tileTrim?.displayQty).toBeCloseTo(12.0, 4);
   });
 });

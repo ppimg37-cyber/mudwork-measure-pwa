@@ -1,7 +1,9 @@
 import {
   computeOpeningFrameWaterproofGeometry,
+  computeWallTileMetalTrimGeometry,
   formatLength,
   formatNumber,
+  getEffectiveFinishHeightM,
 } from '../../domain/geometry';
 import {
   createDefaultFloorTileSpec,
@@ -295,6 +297,122 @@ function TileSpecFields({
           onChange={(v) => onChange({ adhesiveCoverageSqmPerBag: v })}
         />
       </div>
+    </div>
+  );
+}
+
+interface MetalTrimFieldsProps {
+  room: Room;
+  unit: Unit;
+  selectedWallIds: string[] | 'all';
+  tileTopHeightM: number | 'full';
+  includeMetalTrim: boolean;
+  includeDoors: boolean;
+  includeWindows: boolean;
+  includeColumns: boolean;
+  extraLengthM: number;
+  wasteRate: number;
+  onChange: (patch: {
+    includeMetalTrim?: boolean;
+    metalTrimIncludeDoors?: boolean;
+    metalTrimIncludeWindows?: boolean;
+    metalTrimIncludeColumns?: boolean;
+    metalTrimExtraLengthM?: number;
+    metalTrimWasteRate?: number;
+  }) => void;
+}
+
+function MetalTrimFields({
+  room,
+  unit,
+  selectedWallIds,
+  tileTopHeightM,
+  includeMetalTrim,
+  includeDoors,
+  includeWindows,
+  includeColumns,
+  extraLengthM,
+  wasteRate,
+  onChange,
+}: MetalTrimFieldsProps) {
+  const preview = includeMetalTrim
+    ? computeWallTileMetalTrimGeometry(
+        room.walls,
+        room.openings,
+        room.columns,
+        selectedWallIds,
+        tileTopHeightM,
+        { includeDoors, includeWindows, includeColumns, extraLengthM },
+        unit,
+      )
+    : null;
+
+  return (
+    <div className="card" style={{ background: 'var(--surface-alt)', borderWidth: 1, padding: 10 }}>
+      <label className="checkbox-row">
+        <input
+          type="checkbox"
+          checked={includeMetalTrim}
+          onChange={(e) =>
+            onChange({
+              includeMetalTrim: e.target.checked,
+              metalTrimIncludeDoors: includeDoors,
+              metalTrimIncludeWindows: includeWindows,
+              metalTrimIncludeColumns: includeColumns,
+              metalTrimExtraLengthM: extraLengthM,
+              metalTrimWasteRate: wasteRate,
+            })
+          }
+        />
+        <span>附加工項：金屬收邊條（門框／窗框／柱子尖角）</span>
+      </label>
+      {includeMetalTrim && (
+        <div style={{ paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={includeDoors}
+              onChange={(e) => onChange({ metalTrimIncludeDoors: e.target.checked })}
+            />
+            <span>門框（3 邊：左右立邊＋上橫邊）</span>
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={includeWindows}
+              onChange={(e) => onChange({ metalTrimIncludeWindows: e.target.checked })}
+            />
+            <span>窗框（4 邊：上下左右四邊）</span>
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={includeColumns}
+              onChange={(e) => onChange({ metalTrimIncludeColumns: e.target.checked })}
+            />
+            <span>柱子尖角（角柱 1 條／邊柱 2 條陽角）</span>
+          </label>
+          <div className="grid-2">
+            <LengthInput
+              label="其他收邊長度（選填，如半高頂緣／壁龕）"
+              meters={extraLengthM}
+              unit={unit}
+              onChangeMeters={(val) => onChange({ metalTrimExtraLengthM: val })}
+            />
+            <NumericInput
+              label="收邊條損耗率"
+              value={Number((wasteRate * 100).toFixed(1))}
+              unitLabel="%"
+              onChange={(v) => onChange({ metalTrimWasteRate: v / 100 })}
+            />
+          </div>
+          {preview && (
+            <div className="muted" style={{ fontSize: 13 }}>
+              {preview.formulaText}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -697,6 +815,22 @@ export function WorkItemParamsForm({
                 <span>計算填縫劑 (2kg)</span>
               </label>
             </div>
+
+            {(p.placement === 'wall' || p.placement === 'both') && (
+              <MetalTrimFields
+                room={room}
+                unit={unit}
+                selectedWallIds={p.selectedWallIds}
+                tileTopHeightM={p.wallHeightLimitM ?? 'full'}
+                includeMetalTrim={Boolean(p.includeMetalTrim)}
+                includeDoors={p.metalTrimIncludeDoors ?? true}
+                includeWindows={p.metalTrimIncludeWindows ?? true}
+                includeColumns={p.metalTrimIncludeColumns ?? true}
+                extraLengthM={p.metalTrimExtraLengthM ?? 0}
+                wasteRate={p.metalTrimWasteRate ?? 0.05}
+                onChange={(patch) => update(patch)}
+              />
+            )}
 
             {(p.placement === 'floor' || p.placement === 'both') && (
               <div
@@ -2019,6 +2153,26 @@ export function WorkItemParamsForm({
                           <span>含填縫劑 (2kg)</span>
                         </label>
                       </div>
+                      <MetalTrimFields
+                        room={room}
+                        unit={unit}
+                        selectedWallIds={p.selectedWallIds}
+                        tileTopHeightM={
+                          p.finishMode === 'tile_and_paint'
+                            ? (() => {
+                                const cap = getEffectiveFinishHeightM(room.ceilingHeightM);
+                                return cap === 'full' ? p.tileHeightM : Math.min(p.tileHeightM, cap);
+                              })()
+                            : getEffectiveFinishHeightM(room.ceilingHeightM)
+                        }
+                        includeMetalTrim={Boolean(p.includeMetalTrim)}
+                        includeDoors={p.metalTrimIncludeDoors ?? true}
+                        includeWindows={p.metalTrimIncludeWindows ?? true}
+                        includeColumns={p.metalTrimIncludeColumns ?? true}
+                        extraLengthM={p.metalTrimExtraLengthM ?? 0}
+                        wasteRate={p.metalTrimWasteRate ?? 0.05}
+                        onChange={(patch) => update(patch)}
+                      />
                     </div>
                   )}
                 </>
