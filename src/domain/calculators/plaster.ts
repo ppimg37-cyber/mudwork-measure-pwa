@@ -81,7 +81,7 @@ export function calculatePlaster(
       bagWeightKg > 0 ? (areaCmProduct * kgPerSqmPerCm * (1 + wasteRate)) / bagWeightKg : 0;
     const specLabel = `${formatNumber(bagWeightKg || 25, 0)}kg/包`;
     const areaThickNote = isBoth
-      ? `(牆 ${formatNumber(wallCalcAreaSqm, 2)}×${formatNumber(primaryThicknessCm, 1)} + 地 ${formatNumber(floorCalcAreaSqm, 2)}×${formatNumber(floorThicknessCm, 1)})`
+      ? `(牆面 ${formatNumber(wallCalcAreaSqm, 2)}×${formatNumber(primaryThicknessCm, 1)} + 地坪 ${formatNumber(floorCalcAreaSqm, 2)}×${formatNumber(floorThicknessCm, 1)})`
       : `${formatNumber(calcAreaSqm, 2)} m² × ${formatNumber(primaryThicknessCm, 1)}cm`;
     materials.push({
       aggregationKey: `水泥砂漿|袋裝打底砂漿 (${formatNumber(bagWeightKg || 25, 0)}kg)|${specLabel}|包`,
@@ -135,14 +135,14 @@ export function calculatePlaster(
     const doubleExpr = p.doubleSided ? ` × 2(雙面) = ${formatNumber(wallCalcAreaSqm, 2)} m²` : '';
     title =
       item.label?.trim() ||
-      `牆＋地粉刷打底（牆${formatNumber(primaryThicknessCm, 1)}/地${formatNumber(floorThicknessCm, 1)}cm）`;
-    formulaText = `${wallGeom.formulaText}${doubleExpr} ＋ ${floorGeom.formulaText}；牆厚 ${formatNumber(primaryThicknessCm, 1)}cm、地厚 ${formatNumber(floorThicknessCm, 1)}cm、損耗 ${formatNumber(wasteRate * 100, 1)}% → ${formatNumber(volumeM3, 3)} m³`;
+      `牆面＋地坪打底（牆面${formatNumber(primaryThicknessCm, 1)}/地坪${formatNumber(floorThicknessCm, 1)}cm）`;
+    formulaText = `${wallGeom.formulaText}${doubleExpr} ＋ ${floorGeom.formulaText}；牆面厚 ${formatNumber(primaryThicknessCm, 1)}cm、地坪厚 ${formatNumber(floorThicknessCm, 1)}cm、損耗 ${formatNumber(wasteRate * 100, 1)}% → ${formatNumber(volumeM3, 3)} m³`;
   } else {
     const isWall = p.surfaceTarget === 'wall';
-    const sideTag = isWall ? (p.doubleSided ? '雙面牆' : '牆面') : '地坪';
+    const sideTag = isWall ? (p.doubleSided ? '雙面牆面' : '牆面') : '地坪';
     const doubleExpr = isWall && p.doubleSided ? ` × 2(雙面) = ${formatNumber(calcAreaSqm, 2)} m²` : '';
     const geomExpr = (isWall ? wallGeom : floorGeom)?.formulaText ?? '';
-    title = item.label?.trim() || `${sideTag}粉刷打底（${formatNumber(primaryThicknessCm, 1)}cm）`;
+    title = item.label?.trim() || `${sideTag}打底（${formatNumber(primaryThicknessCm, 1)}cm）`;
     formulaText = `${geomExpr}${doubleExpr}；厚 ${formatNumber(primaryThicknessCm, 1)}cm、損耗 ${formatNumber(wasteRate * 100, 1)}% → ${formatNumber(volumeM3, 3)} m³`;
   }
 

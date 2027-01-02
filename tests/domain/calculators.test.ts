@@ -520,4 +520,76 @@ describe('five masonry calculators', () => {
     expect(combinedRes.netAreaSqm).toBeCloseTo(15.6, 5);
     expect(combinedRes.title).toContain('窗框四周');
   });
+
+  it('calculates floor mortar bed together with floor tiling and skim coat together with paint', () => {
+    const room = makeSimpleRoom(10, 10);
+
+    // 1. Floor tile + 3cm floor mortar bed (self-mix 1:3)
+    const tileBase = createDefaultWorkItemParams('tile', DEFAULT_GLOBAL_PRESETS);
+    if (tileBase.type !== 'tile') throw new Error('expected tile');
+    const floorTileWithBed: WorkItem = {
+      id: 'wi-ft-bed',
+      type: 'tile',
+      enabled: true,
+      params: {
+        ...tileBase,
+        placement: 'floor',
+        tileWidthCm: 30,
+        tileHeightCm: 30,
+        wasteRate: 0.05,
+        includeFloorBed: true,
+        floorBedThicknessCm: 3.0,
+        floorBedMortarMode: 'self_mix',
+        floorBedMixRatio: '1:3',
+        floorBedWasteRate: 0.05,
+      },
+    };
+    const tileRes = calculateWorkItem(room, floorTileWithBed, 'cm');
+    // Bed volume = 10 * 0.03 * 1.05 = 0.315 m3 -> cement 3.15 bags, sand 0.33075 m3
+    expect(tileRes.title).toContain('地坪貼磚');
+    expect(tileRes.title).toContain('地坪打底(3cm)');
+    expect(tileRes.volumeM3).toBeCloseTo(0.315, 5);
+    expect(tileRes.materials.find((m) => m.name.includes('水泥'))?.rawQty).toBeCloseTo(3.15, 4);
+    expect(tileRes.materials.find((m) => m.name.includes('沙子'))?.rawQty).toBeCloseTo(0.33075, 5);
+
+    // 2. Paint + 0.4cm cement skim coat (self-mix 1:2)
+    const paintBase = createDefaultWorkItemParams('paint', DEFAULT_GLOBAL_PRESETS);
+    if (paintBase.type !== 'paint') throw new Error('expected paint');
+    const paintWithSkim: WorkItem = {
+      id: 'wi-paint-skim',
+      type: 'paint',
+      enabled: true,
+      params: {
+        ...paintBase,
+        includeWalls: true, // 10 m2
+        includeCeiling: true, // 10 m2 -> total 20 m2
+        wasteRate: 0.05,
+        includeSkimCoat: true,
+        skimCoatThicknessCm: 0.4,
+        skimCoatMode: 'self_mix',
+      },
+    };
+    const paintRes = calculateWorkItem(room, paintWithSkim, 'cm');
+    // Skim volume = 20 * 0.004 * 1.05 = 0.084 m3 -> 1:2 cement 12.5*0.084=1.05 bags, sand 0.95*0.084=0.0798 m3
+    expect(paintRes.title).toContain('牆面＋天花板');
+    expect(paintRes.title).toContain('粉光＋');
+    expect(paintRes.volumeM3).toBeCloseTo(0.084, 5);
+    expect(paintRes.materials.find((m) => m.name === '水泥 (50kg)')?.rawQty).toBeCloseTo(1.05, 4);
+    expect(paintRes.materials.find((m) => m.name === '沙子')?.rawQty).toBeCloseTo(0.0798, 5);
+
+    // 3. Plaster naming unified to 牆面 / 地坪
+    const plasterBase = createDefaultWorkItemParams('plaster', DEFAULT_GLOBAL_PRESETS);
+    if (plasterBase.type !== 'plaster') throw new Error('expected plaster');
+    const plasterBothRes = calculateWorkItem(
+      room,
+      {
+        id: 'wi-plaster-name',
+        type: 'plaster',
+        enabled: true,
+        params: { ...plasterBase, surfaceTarget: 'both', thicknessCm: 1.5, floorThicknessCm: 3.0 },
+      },
+      'cm',
+    );
+    expect(plasterBothRes.title).toBe('牆面＋地坪打底（牆面1.5/地坪3cm）');
+  });
 });

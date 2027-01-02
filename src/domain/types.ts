@@ -149,6 +149,16 @@ export interface TileParams extends TileSpec {
   adhesiveWasteRate: number;
   includeGrout: boolean;
   groutCoverageSqmPerBag: number;
+  /** Optional floor mortar bed (地坪打底) calculated together with floor tiling */
+  includeFloorBed?: boolean;
+  /** Floor mortar bed thickness in cm (default 3.0cm) */
+  floorBedThicknessCm?: number;
+  /** Floor mortar bed mode (self_mix or bagged) */
+  floorBedMortarMode?: MortarMode;
+  /** Floor mortar bed mix ratio when self_mix (default '1:3') */
+  floorBedMixRatio?: MixRatioKey;
+  /** Floor mortar bed waste rate (default 0.05) */
+  floorBedWasteRate?: number;
 }
 
 export type ConcreteThicknessMode = 'fixed' | 'slope';
@@ -252,6 +262,12 @@ export interface PaintParams {
   puttyCoverageSqmPerBucket: number;
   includePrimer: boolean;
   primerCoverageSqmPerBucket: number;
+  /** Optional cement skim coat (水泥粉光) before putty & painting */
+  includeSkimCoat?: boolean;
+  /** Skim coat thickness in cm (typical 0.3~0.5cm, default 0.4cm) */
+  skimCoatThicknessCm?: number;
+  /** Skim coat mortar mode: self_mix (1:2 fine mortar) or bagged skim coat */
+  skimCoatMode?: MortarMode;
 }
 
 export type WorkItemParams =

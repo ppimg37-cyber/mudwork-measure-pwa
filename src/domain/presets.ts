@@ -11,13 +11,13 @@ export const DEFAULT_OPENING_WATERPROOF_BAND_M = 0.3;
 
 export const WORK_ITEM_LABELS: Record<WorkItemType, string> = {
   brick: '砌磚',
-  plaster: '粉刷打底／粉光',
+  plaster: '粉刷打底',
   tile: '貼磁磚',
   concrete: '地坪墊高／澆置',
   waterproof: '防水塗佈',
   stair_plaster: '樓梯粉刷打底',
   stair_tile: '樓梯貼磁磚',
-  paint: '油漆塗刷',
+  paint: '粉光／油漆塗刷',
 };
 
 export const DEFAULT_GLOBAL_PRESETS: GlobalPresets = {
@@ -209,6 +209,11 @@ export function createDefaultWorkItemParams(
         adhesiveWasteRate: p.tile.adhesiveWasteRate,
         includeGrout: true,
         groutCoverageSqmPerBag: p.tile.groutCoverage,
+        includeFloorBed: false,
+        floorBedThicknessCm: p.plaster.floorThicknessCm,
+        floorBedMortarMode: 'self_mix',
+        floorBedMixRatio: '1:3',
+        floorBedWasteRate: p.plaster.wasteRate,
       };
     }
     case 'concrete':
@@ -319,6 +324,9 @@ export function createDefaultWorkItemParams(
         puttyCoverageSqmPerBucket: p.paint.puttyCoverage,
         includePrimer: false,
         primerCoverageSqmPerBucket: p.paint.primer1GalCoverage,
+        includeSkimCoat: false,
+        skimCoatThicknessCm: 0.4,
+        skimCoatMode: 'self_mix',
       };
   }
 }

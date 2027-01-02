@@ -361,9 +361,9 @@ export function WorkItemParamsForm({
               <label>施作面</label>
               <QuickChips
                 options={[
-                  { label: '牆面粉刷', value: 'wall' as const, active: p.surfaceTarget === 'wall' },
+                  { label: '牆面打底', value: 'wall' as const, active: p.surfaceTarget === 'wall' },
                   { label: '地坪打底', value: 'floor' as const, active: p.surfaceTarget === 'floor' },
-                  { label: '牆＋地一起算', value: 'both' as const, active: p.surfaceTarget === 'both' },
+                  { label: '牆面＋地坪打底', value: 'both' as const, active: p.surfaceTarget === 'both' },
                 ]}
                 onSelect={(target) => {
                   if (target === 'both') {
@@ -507,9 +507,9 @@ export function WorkItemParamsForm({
               <label>施作面</label>
               <QuickChips
                 options={[
-                  { label: '壁磚（牆面）', value: 'wall' as TilePlacement, active: p.placement === 'wall' },
-                  { label: '地磚（地坪）', value: 'floor' as TilePlacement, active: p.placement === 'floor' },
-                  { label: '壁＋地一起算', value: 'both' as TilePlacement, active: p.placement === 'both' },
+                  { label: '牆面貼磚（壁磚）', value: 'wall' as TilePlacement, active: p.placement === 'wall' },
+                  { label: '地坪貼磚（地磚）', value: 'floor' as TilePlacement, active: p.placement === 'floor' },
+                  { label: '牆面＋地坪貼磚', value: 'both' as TilePlacement, active: p.placement === 'both' },
                 ]}
                 onSelect={handlePlacementChange}
               />
@@ -558,7 +558,7 @@ export function WorkItemParamsForm({
                       })
                     }
                   />
-                  <span>地磚與壁磚使用同款同尺寸（通鋪）</span>
+                  <span>地坪貼磚與牆面貼磚使用同款同尺寸（通鋪）</span>
                 </label>
 
                 <div
@@ -566,7 +566,7 @@ export function WorkItemParamsForm({
                   style={{ background: 'var(--surface-alt)', borderWidth: 1 }}
                 >
                   <TileSpecFields
-                    heading={sameTile ? '壁＋地共用磁磚規格' : '壁磚規格（牆面）'}
+                    heading={sameTile ? '牆面＋地坪共用磁磚規格' : '牆面貼磚規格（壁磚）'}
                     spec={p}
                     globalPresets={globalPresets}
                     onChange={(patch) => update(patch)}
@@ -579,7 +579,7 @@ export function WorkItemParamsForm({
                     style={{ background: 'var(--surface-alt)', borderWidth: 1 }}
                   >
                     <TileSpecFields
-                      heading="地磚規格（地坪）"
+                      heading="地坪貼磚規格（地磚）"
                       spec={activeFloorTile}
                       globalPresets={globalPresets}
                       onChange={(patch) =>
@@ -615,6 +615,91 @@ export function WorkItemParamsForm({
                 <span>計算填縫劑 (2kg)</span>
               </label>
             </div>
+
+            {(p.placement === 'floor' || p.placement === 'both') && (
+              <div
+                className="card"
+                style={{ background: 'var(--surface-alt)', borderWidth: 1 }}
+              >
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(p.includeFloorBed)}
+                    onChange={(e) =>
+                      update({
+                        includeFloorBed: e.target.checked,
+                        floorBedThicknessCm:
+                          p.floorBedThicknessCm ?? globalPresets.plaster.floorThicknessCm,
+                        floorBedMortarMode: p.floorBedMortarMode ?? 'self_mix',
+                        floorBedMixRatio: p.floorBedMixRatio ?? '1:3',
+                        floorBedWasteRate: p.floorBedWasteRate ?? globalPresets.plaster.wasteRate,
+                      })
+                    }
+                  />
+                  <span>一併計算地坪打底（水泥砂漿打底，與地坪貼磚共用面積）</span>
+                </label>
+                {p.includeFloorBed && (
+                  <>
+                    <QuickChips
+                      ariaLabel="地坪打底厚度快選"
+                      options={[2, 3, 4, 5].map((cm) => ({
+                        label: cm === 3 ? '3cm（標準）' : `${cm}cm`,
+                        value: cm,
+                        active: (p.floorBedThicknessCm ?? 3) === cm,
+                      }))}
+                      onSelect={(cm) => update({ floorBedThicknessCm: cm })}
+                    />
+                    <div className="grid-2">
+                      <NumericInput
+                        label="地坪打底厚度"
+                        value={p.floorBedThicknessCm ?? globalPresets.plaster.floorThicknessCm}
+                        unitLabel="cm"
+                        onChange={(v) => update({ floorBedThicknessCm: v })}
+                      />
+                      <NumericInput
+                        label="打底損耗率"
+                        value={Number(
+                          ((p.floorBedWasteRate ?? globalPresets.plaster.wasteRate) * 100).toFixed(1),
+                        )}
+                        unitLabel="%"
+                        onChange={(v) => update({ floorBedWasteRate: v / 100 })}
+                      />
+                    </div>
+                    <div className="grid-2">
+                      <div className="field">
+                        <label>地坪打底砂漿模式</label>
+                        <select
+                          className="select"
+                          value={p.floorBedMortarMode ?? 'self_mix'}
+                          onChange={(e) =>
+                            update({ floorBedMortarMode: e.target.value as MortarMode })
+                          }
+                        >
+                          <option value="self_mix">自拌水泥＋沙子</option>
+                          <option value="bagged">袋裝打底砂漿 (25kg)</option>
+                        </select>
+                      </div>
+                      {(p.floorBedMortarMode ?? 'self_mix') === 'self_mix' && (
+                        <div className="field">
+                          <label>打底配比</label>
+                          <select
+                            className="select"
+                            value={p.floorBedMixRatio ?? '1:3'}
+                            onChange={(e) =>
+                              update({ floorBedMixRatio: e.target.value as MixRatioKey })
+                            }
+                          >
+                            <option value="1:3">1:3（標準打底）</option>
+                            <option value="1:2">1:2（高強度）</option>
+                            <option value="1:4">1:4</option>
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
           </>
         );
       }
@@ -1354,6 +1439,58 @@ export function WorkItemParamsForm({
                 />
                 <span>計算封閉底漆 (1道)</span>
               </label>
+            </div>
+
+            <div
+              className="card"
+              style={{ background: 'var(--surface-alt)', borderWidth: 1 }}
+            >
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={Boolean(p.includeSkimCoat)}
+                  onChange={(e) =>
+                    update({
+                      includeSkimCoat: e.target.checked,
+                      skimCoatThicknessCm: p.skimCoatThicknessCm ?? 0.4,
+                      skimCoatMode: p.skimCoatMode ?? 'self_mix',
+                    })
+                  }
+                />
+                <span>一併計算水泥粉光（與油漆面共用面積，粉光後接批土油漆）</span>
+              </label>
+              {p.includeSkimCoat && (
+                <>
+                  <QuickChips
+                    ariaLabel="粉光厚度快選"
+                    options={[0.3, 0.4, 0.5].map((cm) => ({
+                      label: cm === 0.4 ? '0.4cm（標準）' : `${cm}cm`,
+                      value: cm,
+                      active: (p.skimCoatThicknessCm ?? 0.4) === cm,
+                    }))}
+                    onSelect={(cm) => update({ skimCoatThicknessCm: cm })}
+                  />
+                  <div className="grid-2">
+                    <NumericInput
+                      label="粉光厚度"
+                      value={p.skimCoatThicknessCm ?? 0.4}
+                      unitLabel="cm"
+                      onChange={(v) => update({ skimCoatThicknessCm: v })}
+                    />
+                    <div className="field">
+                      <label>粉光砂漿模式</label>
+                      <select
+                        className="select"
+                        value={p.skimCoatMode ?? 'self_mix'}
+                        onChange={(e) => update({ skimCoatMode: e.target.value as MortarMode })}
+                      >
+                        <option value="self_mix">自拌 1:2 水泥＋細沙</option>
+                        <option value="bagged">袋裝粉光砂漿 (25kg)</option>
+                      </select>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </>
         );

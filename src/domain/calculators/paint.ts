@@ -1,3 +1,4 @@
+import { DEFAULT_GLOBAL_PRESETS } from '../presets';
 import {
   computeFloorGeometry,
   computeWallBandGeometry,
@@ -155,6 +156,69 @@ export function calculatePaint(
     });
   }
 
+  let skimVolumeM3: number | undefined;
+  let skimNote = '';
+  if (p.includeSkimCoat) {
+    const skimThickCm = safePositive(p.skimCoatThicknessCm ?? 0.4);
+    if (skimThickCm <= 0) {
+      warnings.push('粉光厚度必須大於 0 cm。');
+    }
+    const areaCm = totalArea * skimThickCm;
+    skimVolumeM3 = (areaCm / 100) * (1 + wasteRate);
+    const skimMode = p.skimCoatMode ?? 'self_mix';
+    skimNote = `；含水泥粉光 ${formatNumber(skimThickCm, 2)}cm → ${formatNumber(skimVolumeM3, 3)} m³`;
+
+    if (skimMode === 'bagged') {
+      const kgPerSqmPerCm = DEFAULT_GLOBAL_PRESETS.plaster.bagKgPerSqmPerCm;
+      const bagWeightKg = DEFAULT_GLOBAL_PRESETS.plaster.bagWeightKg;
+      const rawBags = (areaCm * kgPerSqmPerCm * (1 + wasteRate)) / bagWeightKg;
+      const specLabel = `${formatNumber(bagWeightKg, 0)}kg/包`;
+      materials.push({
+        aggregationKey: `水泥砂漿|袋裝粉光砂漿 (${formatNumber(bagWeightKg, 0)}kg)|${specLabel}|包`,
+        category: '水泥砂漿',
+        name: `袋裝粉光砂漿 (${formatNumber(bagWeightKg, 0)}kg)`,
+        spec: specLabel,
+        rawQty: rawBags,
+        displayQty: roundByStrategy(rawBags, 'ceil_int'),
+        unit: '包',
+        rounding: 'ceil_int',
+        formulaNote: `粉光 ${formatNumber(totalArea, 2)} m² × ${formatNumber(skimThickCm, 2)}cm × ${formatNumber(kgPerSqmPerCm, 1)}kg ÷ ${formatNumber(bagWeightKg, 0)}kg × (1 + ${formatNumber(wasteRate * 100, 1)}%)`,
+      });
+    } else {
+      const ratio = DEFAULT_GLOBAL_PRESETS.plaster.mixRatios['1:2'];
+      const rawCement = skimVolumeM3 * ratio.cementBags;
+      const rawSand = skimVolumeM3 * ratio.sandM3;
+      const approxSandBags = roundByStrategy(
+        rawSand * DEFAULT_GLOBAL_PRESETS.plaster.sandBagsPerM3,
+        'ceil_int',
+      );
+      materials.push(
+        {
+          aggregationKey: '水泥砂漿|水泥 (50kg)|50kg/包|包',
+          category: '水泥砂漿',
+          name: '水泥 (50kg)',
+          spec: '50kg/包',
+          rawQty: rawCement,
+          displayQty: roundByStrategy(rawCement, 'ceil_int'),
+          unit: '包',
+          rounding: 'ceil_int',
+          formulaNote: `粉光砂漿體積 ${formatNumber(skimVolumeM3, 3)} m³ (1:2) × ${ratio.cementBags} 包/m³`,
+        },
+        {
+          aggregationKey: '水泥砂漿|沙子|散裝|m³',
+          category: '水泥砂漿',
+          name: '沙子',
+          spec: '散裝',
+          rawQty: rawSand,
+          displayQty: roundByStrategy(rawSand, 'ceil_0_1'),
+          unit: 'm³',
+          rounding: 'ceil_0_1',
+          formulaNote: `粉光砂漿體積 ${formatNumber(skimVolumeM3, 3)} m³ × ${ratio.sandM3}（約 ${approxSandBags} 袋）`,
+        },
+      );
+    }
+  }
+
   const netPing = toPing(totalArea);
   const unitLabel = unit === 'cm' ? 'cm' : 'm';
   const startTag =
@@ -166,7 +230,8 @@ export function calculatePaint(
     targetNames.push('樓梯底側');
   }
 
-  const autoTitle = `${targetNames.join('＋') || '油漆'}（${catLabel}${colorTrimmed ? `・${colorTrimmed}` : ''}）`;
+  const skimTag = p.includeSkimCoat ? '粉光＋' : '';
+  const autoTitle = `${targetNames.join('＋') || '油漆'}（${skimTag}${catLabel}${colorTrimmed ? `・${colorTrimmed}` : ''}）`;
 
   return {
     workItemId: item.id,
@@ -176,7 +241,8 @@ export function calculatePaint(
     deductionAreaSqm: wallGeom?.deductionAreaSqm ?? 0,
     netAreaSqm: totalArea,
     netPing,
-    formulaText: `${exprParts.join(' ＋ ') || '未選部位'} → 單道 ${formatNumber(totalArea, 2)} m² (${formatNumber(netPing, 2)} 坪) × ${coats} 道 = ${formatNumber(totalCoatArea, 2)} m²`,
+    volumeM3: skimVolumeM3,
+    formulaText: `${exprParts.join(' ＋ ') || '未選部位'} → 單道 ${formatNumber(totalArea, 2)} m² (${formatNumber(netPing, 2)} 坪) × ${coats} 道 = ${formatNumber(totalCoatArea, 2)} m²${skimNote}`,
     materials,
     deductionExceedsGross: Boolean(wallGeom?.deductionExceedsGross),
     unassignedOpeningsWarningCount: wallGeom?.unassignedOpeningsWarningCount ?? 0,

@@ -1,3 +1,4 @@
+import { DEFAULT_GLOBAL_PRESETS } from '../presets';
 import {
   computeFloorGeometry,
   computeWallBandGeometry,
@@ -39,7 +40,7 @@ function buildTileMaterialLine(
 
   const placementLabel =
     surfaceLabelOverride ??
-    (placement === 'both' ? '牆地磚' : placement === 'wall' ? '壁磚' : '地磚');
+    (placement === 'both' ? '牆面地坪磚' : placement === 'wall' ? '壁磚' : '地磚');
 
   if (tileW <= 0 || tileH <= 0) {
     warnings.push(`${placementLabel}長寬尺寸必須大於 0 cm，片數已暫時歸零。`);
@@ -157,11 +158,13 @@ export function calculateTile(
         displayQty: roundByStrategy(totalAdh, 'ceil_int'),
         unit: '包',
         rounding: 'ceil_int',
-        formulaNote: `壁 ${formatNumber(wallNetSqm, 2)}÷${formatNumber(wallCov, 1)} + 地 ${formatNumber(floorNetSqm, 2)}÷${formatNumber(floorCov, 1)}（含 ${formatNumber(adhWaste * 100, 1)}% 損耗）`,
+        formulaNote: `牆面 ${formatNumber(wallNetSqm, 2)}÷${formatNumber(wallCov, 1)} + 地坪 ${formatNumber(floorNetSqm, 2)}÷${formatNumber(floorCov, 1)}（含 ${formatNumber(adhWaste * 100, 1)}% 損耗）`,
       });
     }
 
-    title = item.label?.trim() || `貼壁磚(${wallBuilt.sizeLabel})${heightTag}＋地磚(${floorBuilt.sizeLabel})`;
+    title =
+      item.label?.trim() ||
+      `牆面貼磚(${wallBuilt.sizeLabel})${heightTag}＋地坪貼磚(${floorBuilt.sizeLabel})`;
     formulaText = `${wallGeom?.formulaText ?? ''}（壁磚 ${wallBuilt.sizeLabel}cm、損耗 ${formatNumber(wallBuilt.wasteRate * 100, 1)}%） ＋ ${floorGeom?.formulaText ?? ''}（地磚 ${floorBuilt.sizeLabel}cm、損耗 ${formatNumber(floorBuilt.wasteRate * 100, 1)}%）`;
   } else {
     const built = buildTileMaterialLine(p, p.placement, netAreaSqm, warnings);
@@ -191,7 +194,13 @@ export function calculateTile(
     if (wallGeom) exprParts.push(wallGeom.formulaText);
     if (floorGeom) exprParts.push(floorGeom.formulaText);
 
-    title = item.label?.trim() || `貼${built.displayName}${heightTag}`;
+    const placementTitlePrefix =
+      p.placement === 'wall'
+        ? '牆面貼磚'
+        : p.placement === 'floor'
+          ? '地坪貼磚'
+          : '牆面＋地坪貼磚';
+    title = item.label?.trim() || `${placementTitlePrefix}（${built.displayName}）${heightTag}`;
     formulaText = `${exprParts.join(' ＋ ')}；規格 ${built.sizeLabel}cm、損耗 ${formatNumber(built.wasteRate * 100, 1)}%`;
   }
 
@@ -214,6 +223,78 @@ export function calculateTile(
     });
   }
 
+  let floorBedVolumeM3: number | undefined;
+  if (includeFloor && p.includeFloorBed) {
+    const bedThickCm = safePositive(
+      p.floorBedThicknessCm ?? DEFAULT_GLOBAL_PRESETS.plaster.floorThicknessCm,
+    );
+    const bedWaste = safeNonNegative(
+      p.floorBedWasteRate ?? DEFAULT_GLOBAL_PRESETS.plaster.wasteRate,
+    );
+    if (bedThickCm <= 0) {
+      warnings.push('地坪打底厚度必須大於 0 cm。');
+    }
+    const areaCm = floorNetSqm * bedThickCm;
+    floorBedVolumeM3 = (areaCm / 100) * (1 + bedWaste);
+    const bedMode = p.floorBedMortarMode ?? 'self_mix';
+
+    if (bedMode === 'bagged') {
+      const kgPerSqmPerCm = DEFAULT_GLOBAL_PRESETS.plaster.bagKgPerSqmPerCm;
+      const bagWeightKg = DEFAULT_GLOBAL_PRESETS.plaster.bagWeightKg;
+      const rawBags = (areaCm * kgPerSqmPerCm * (1 + bedWaste)) / bagWeightKg;
+      const specLabel = `${formatNumber(bagWeightKg, 0)}kg/包`;
+      materials.push({
+        aggregationKey: `水泥砂漿|袋裝打底砂漿 (${formatNumber(bagWeightKg, 0)}kg)|${specLabel}|包`,
+        category: '水泥砂漿',
+        name: `袋裝打底砂漿 (${formatNumber(bagWeightKg, 0)}kg)`,
+        spec: specLabel,
+        rawQty: rawBags,
+        displayQty: roundByStrategy(rawBags, 'ceil_int'),
+        unit: '包',
+        rounding: 'ceil_int',
+        formulaNote: `地坪打底 ${formatNumber(floorNetSqm, 2)} m² × ${formatNumber(bedThickCm, 1)}cm × ${formatNumber(kgPerSqmPerCm, 1)}kg ÷ ${formatNumber(bagWeightKg, 0)}kg × (1 + ${formatNumber(bedWaste * 100, 1)}%)`,
+      });
+    } else {
+      const mixKey = p.floorBedMixRatio ?? '1:3';
+      const ratio = DEFAULT_GLOBAL_PRESETS.plaster.mixRatios[mixKey];
+      const rawCement = floorBedVolumeM3 * ratio.cementBags;
+      const rawSand = floorBedVolumeM3 * ratio.sandM3;
+      const approxSandBags = roundByStrategy(
+        rawSand * DEFAULT_GLOBAL_PRESETS.plaster.sandBagsPerM3,
+        'ceil_int',
+      );
+      materials.push(
+        {
+          aggregationKey: '水泥砂漿|水泥 (50kg)|50kg/包|包',
+          category: '水泥砂漿',
+          name: '水泥 (50kg)',
+          spec: '50kg/包',
+          rawQty: rawCement,
+          displayQty: roundByStrategy(rawCement, 'ceil_int'),
+          unit: '包',
+          rounding: 'ceil_int',
+          formulaNote: `地坪打底體積 ${formatNumber(floorBedVolumeM3, 3)} m³ (${mixKey}) × ${ratio.cementBags} 包/m³`,
+        },
+        {
+          aggregationKey: '水泥砂漿|沙子|散裝|m³',
+          category: '水泥砂漿',
+          name: '沙子',
+          spec: '散裝',
+          rawQty: rawSand,
+          displayQty: roundByStrategy(rawSand, 'ceil_0_1'),
+          unit: 'm³',
+          rounding: 'ceil_0_1',
+          formulaNote: `地坪打底體積 ${formatNumber(floorBedVolumeM3, 3)} m³ × ${ratio.sandM3}（約 ${approxSandBags} 袋）`,
+        },
+      );
+    }
+
+    if (!item.label?.trim()) {
+      title = `${title}＋地坪打底(${formatNumber(bedThickCm, 1)}cm)`;
+    }
+    formulaText = `${formulaText}；含地坪打底 ${formatNumber(floorNetSqm, 2)} m² × ${formatNumber(bedThickCm, 1)}cm（損耗 ${formatNumber(bedWaste * 100, 1)}%）→ ${formatNumber(floorBedVolumeM3, 3)} m³`;
+  }
+
   return {
     workItemId: item.id,
     type: 'tile',
@@ -222,6 +303,7 @@ export function calculateTile(
     deductionAreaSqm,
     netAreaSqm,
     netPing,
+    volumeM3: floorBedVolumeM3,
     formulaText,
     materials,
     deductionExceedsGross: Boolean(wallGeom?.deductionExceedsGross),

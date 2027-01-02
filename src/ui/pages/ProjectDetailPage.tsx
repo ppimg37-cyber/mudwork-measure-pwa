@@ -23,7 +23,55 @@ interface ProjectDetailPageProps {
   renderExportTab?: (project: Project) => React.ReactNode;
 }
 
-const WORK_ITEM_TYPES: WorkItemType[] = ['waterproof', 'plaster', 'tile', 'brick', 'concrete'];
+const WORK_ITEM_CATEGORIES: {
+  title: string;
+  items: {
+    label: string;
+    type: WorkItemType;
+    tilePlacement?: TilePlacement;
+    plasterTarget?: 'wall' | 'floor' | 'both';
+    includeFloorBed?: boolean;
+    includeSkimCoat?: boolean;
+  }[];
+}[] = [
+  {
+    title: '泥作結構／打底',
+    items: [
+      { label: '＋砌磚', type: 'brick' },
+      { label: '＋牆面打底', type: 'plaster', plasterTarget: 'wall' },
+      { label: '＋地坪打底', type: 'plaster', plasterTarget: 'floor' },
+      { label: '＋牆面＋地坪打底', type: 'plaster', plasterTarget: 'both' },
+      { label: '＋地坪墊高／澆置', type: 'concrete' },
+    ],
+  },
+  {
+    title: '磁磚工程（地坪可含打底）',
+    items: [
+      { label: '＋牆面貼磚', type: 'tile', tilePlacement: 'wall' },
+      { label: '＋地坪貼磚（含打底）', type: 'tile', tilePlacement: 'floor', includeFloorBed: true },
+      { label: '＋地坪貼磚', type: 'tile', tilePlacement: 'floor' },
+      { label: '＋牆面＋地坪貼磚', type: 'tile', tilePlacement: 'both' },
+    ],
+  },
+  {
+    title: '防水工程',
+    items: [{ label: '＋防水塗佈（地坪／牆面／窗框）', type: 'waterproof' }],
+  },
+  {
+    title: '粉光／油漆工程',
+    items: [
+      { label: '＋粉光＋油漆塗刷', type: 'paint', includeSkimCoat: true },
+      { label: '＋油漆塗刷', type: 'paint' },
+    ],
+  },
+  {
+    title: '樓梯專用',
+    items: [
+      { label: '＋樓梯粉刷打底', type: 'stair_plaster' },
+      { label: '＋樓梯貼磁磚', type: 'stair_tile' },
+    ],
+  },
+];
 
 export function ProjectDetailPage({
   project,
@@ -87,9 +135,30 @@ export function ProjectDetailPage({
     onToast(`已刪除空間：${room.name}`);
   };
 
-  const handleAddWorkItem = (type: WorkItemType, tilePlacement?: TilePlacement) => {
+  const handleAddWorkItem = (options: {
+    type: WorkItemType;
+    label?: string;
+    tilePlacement?: TilePlacement;
+    plasterTarget?: 'wall' | 'floor' | 'both';
+    includeFloorBed?: boolean;
+    includeSkimCoat?: boolean;
+  }) => {
     if (!activeRoom) return;
+    const { type, tilePlacement, plasterTarget, includeFloorBed, includeSkimCoat } = options;
     const item = createWorkItemWithSnapshot(type);
+
+    if (type === 'plaster' && item.params.type === 'plaster' && plasterTarget) {
+      item.params = {
+        ...item.params,
+        surfaceTarget: plasterTarget,
+        thicknessCm:
+          plasterTarget === 'floor'
+            ? globalPresets.plaster.floorThicknessCm
+            : globalPresets.plaster.wallThicknessCm,
+        floorThicknessCm: globalPresets.plaster.floorThicknessCm,
+      };
+    }
+
     if (type === 'tile' && item.params.type === 'tile' && tilePlacement) {
       if (tilePlacement === 'floor') {
         const floorDefaults = createDefaultFloorTileSpec(globalPresets);
@@ -100,6 +169,7 @@ export function ProjectDetailPage({
           tileHeightCm: floorDefaults.tileHeightCm,
           wasteRate: floorDefaults.wasteRate,
           adhesiveCoverageSqmPerBag: floorDefaults.adhesiveCoverageSqmPerBag,
+          includeFloorBed: Boolean(includeFloorBed),
         };
       } else if (tilePlacement === 'both') {
         item.params = {
@@ -107,9 +177,18 @@ export function ProjectDetailPage({
           placement: 'both',
           sameTileForFloor: false,
           floorTile: createDefaultFloorTileSpec(globalPresets),
+          includeFloorBed: Boolean(includeFloorBed),
         };
       }
     }
+
+    if (type === 'paint' && item.params.type === 'paint' && includeSkimCoat) {
+      item.params = {
+        ...item.params,
+        includeSkimCoat: true,
+      };
+    }
+
     updateActiveRoom((prev) => ({
       ...prev,
       stair:
@@ -118,15 +197,8 @@ export function ProjectDetailPage({
           : prev.stair,
       workItems: [...prev.workItems, item],
     }));
-    const label =
-      type === 'tile'
-        ? tilePlacement === 'floor'
-          ? '貼地磚'
-          : tilePlacement === 'both'
-            ? '壁磚＋地磚'
-            : '貼壁磚'
-        : WORK_ITEM_LABELS[type];
-    onToast(`已新增工項：${label}`);
+    const toastLabel = options.label?.replace(/^＋/, '') || WORK_ITEM_LABELS[type];
+    onToast(`已新增工項：${toastLabel}`);
   };
 
   const handleUpdateWorkItem = (nextItem: WorkItem) => {
@@ -310,61 +382,39 @@ export function ProjectDetailPage({
                     </h2>
                   </div>
                   <p className="muted" style={{ margin: 0 }}>
-                    點選下方五大工項，直接共用上面量好的尺寸與洞口自動算料：
+                    依工程分類點選工項，直接共用上方尺寸與洞口自動算料：
                   </p>
-                  <div className="chips-row">
-                    {WORK_ITEM_TYPES.filter((t) => t !== 'tile').map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        onClick={() => handleAddWorkItem(t)}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {WORK_ITEM_CATEGORIES.map((cat) => (
+                      <div
+                        key={cat.title}
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 6,
+                          padding: '8px 10px',
+                          borderRadius: 8,
+                          background: 'var(--surface-alt)',
+                          border: '1px solid var(--border)',
+                        }}
                       >
-                        ＋{WORK_ITEM_LABELS[t]}
-                      </button>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-muted)' }}>
+                          {cat.title}
+                        </div>
+                        <div className="chips-row">
+                          {cat.items.map((opt) => (
+                            <button
+                              key={opt.label}
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => handleAddWorkItem(opt)}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     ))}
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() => handleAddWorkItem('tile', 'wall')}
-                    >
-                      ＋貼壁磚
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() => handleAddWorkItem('tile', 'floor')}
-                    >
-                      ＋貼地磚
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() => handleAddWorkItem('tile', 'both')}
-                    >
-                      ＋壁＋地磁磚
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() => handleAddWorkItem('paint')}
-                    >
-                      ＋油漆塗刷
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() => handleAddWorkItem('stair_plaster')}
-                    >
-                      ＋樓梯粉刷
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() => handleAddWorkItem('stair_tile')}
-                    >
-                      ＋樓梯貼磚
-                    </button>
                   </div>
                 </section>
 
