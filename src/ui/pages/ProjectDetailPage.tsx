@@ -38,9 +38,7 @@ const WORK_ITEM_CATEGORIES: {
     title: '泥作結構／打底',
     items: [
       { label: '＋砌磚', type: 'brick' },
-      { label: '＋牆面打底', type: 'plaster', plasterTarget: 'wall' },
-      { label: '＋地坪打底', type: 'plaster', plasterTarget: 'floor' },
-      { label: '＋牆面＋地坪打底', type: 'plaster', plasterTarget: 'both' },
+      { label: '＋牆面/地坪/粉刷打底', type: 'plaster' },
       { label: '＋地坪墊高／澆置', type: 'concrete' },
     ],
   },
