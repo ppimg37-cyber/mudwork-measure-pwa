@@ -214,3 +214,113 @@ export function summarizeProject(project: Project): ProjectSummary {
     aggregatedMaterials,
   };
 }
+
+/**
+ * Aggregates all material lines within a single room by aggregationKey,
+ * reusing the exact same tile-box and rounding rules as the project summary.
+ */
+export function aggregateRoomMaterials(roomRes: RoomCalcResult): AggregatedMaterial[] {
+  const generalMap = new Map<string, GeneralBucket>();
+  const tileGroups = new Map<string, TileEntry[]>();
+
+  for (const res of roomRes.itemResults) {
+    for (const line of res.materials) {
+      const source: MaterialSourceBreakdown = {
+        roomId: roomRes.roomId,
+        roomName: roomRes.roomName,
+        workItemId: res.workItemId,
+        workItemTitle: res.title,
+        rawQty: line.rawQty,
+        unit: line.unit,
+      };
+      if (line.tileMeta) {
+        const list = tileGroups.get(line.aggregationKey) ?? [];
+        list.push({ line, meta: line.tileMeta, source });
+        tileGroups.set(line.aggregationKey, list);
+      } else {
+        const existing = generalMap.get(line.aggregationKey);
+        if (existing) {
+          existing.totalRawQty += line.rawQty;
+          existing.sources.push(source);
+        } else {
+          generalMap.set(line.aggregationKey, {
+            key: line.aggregationKey,
+            category: line.category,
+            name: line.name,
+            spec: line.spec,
+            unit: line.unit,
+            rounding: line.rounding,
+            totalRawQty: line.rawQty,
+            sources: [source],
+          });
+        }
+      }
+    }
+  }
+
+  const out: AggregatedMaterial[] = [];
+
+  for (const [key, entries] of tileGroups.entries()) {
+    const distinctBoxSizes = new Set<number>();
+    for (const e of entries) {
+      if (e.meta.piecesPerBox && e.meta.piecesPerBox > 0) {
+        distinctBoxSizes.add(e.meta.piecesPerBox);
+      }
+    }
+    const sample = entries[0];
+    const totalRawPieces = entries.reduce((sum, e) => sum + e.line.rawQty, 0);
+    const totalPieces = roundByStrategy(totalRawPieces, 'ceil_int');
+    const sources = entries.map((e) => e.source);
+
+    if (distinctBoxSizes.size === 1) {
+      const boxSize = [...distinctBoxSizes][0];
+      const boxes = roundByStrategy(totalPieces / boxSize, 'ceil_int');
+      out.push({
+        key,
+        category: sample.line.category,
+        name: sample.line.name,
+        spec: sample.line.spec,
+        totalRawQty: totalRawPieces,
+        orderQty: boxes,
+        unit: '箱',
+        secondaryText: `共 ${totalPieces} 片，${boxSize}片/箱`,
+        rounding: 'ceil_int',
+        sources,
+      });
+    } else {
+      out.push({
+        key,
+        category: sample.line.category,
+        name: sample.line.name,
+        spec: sample.line.spec,
+        totalRawQty: totalRawPieces,
+        orderQty: totalPieces,
+        unit: '片',
+        rounding: 'ceil_int',
+        sources,
+      });
+    }
+  }
+
+  for (const bucket of generalMap.values()) {
+    const orderQty = roundByStrategy(bucket.totalRawQty, bucket.rounding);
+    const secondaryText =
+      bucket.unit === 'm³'
+        ? `實際 ${formatNumber(bucket.totalRawQty, 3)} m³`
+        : `實際 ${formatNumber(bucket.totalRawQty, 2)} ${bucket.unit}`;
+    out.push({
+      key: bucket.key,
+      category: bucket.category,
+      name: bucket.name,
+      spec: bucket.spec,
+      totalRawQty: bucket.totalRawQty,
+      orderQty,
+      unit: bucket.unit,
+      secondaryText,
+      rounding: bucket.rounding,
+      sources: bucket.sources,
+    });
+  }
+
+  return out;
+}

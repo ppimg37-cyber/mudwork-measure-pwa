@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { summarizeProject } from '../../domain/aggregator';
+import { aggregateRoomMaterials, summarizeProject } from '../../domain/aggregator';
 import { formatLineMaterialSummary } from '../../domain/exporters';
 import { formatNumber } from '../../domain/geometry';
 import type { Project } from '../../domain/types';
@@ -114,26 +114,51 @@ export function SummaryTab({ project, onToast }: SummaryTabProps) {
         </>
       )}
 
-      {/* Per-room area overview */}
+      {/* Per-room area & material overview */}
       <section className="card">
-        <h2>各空間面積總覽</h2>
-        {summary.roomResults.map((r) => (
-          <div
-            key={r.roomId}
-            className="row-wrap"
-            style={{
-              justifyContent: 'space-between',
-              padding: '6px 0',
-              borderBottom: '1px solid var(--border)',
-            }}
-          >
-            <strong>{r.roomName}</strong>
-            <span className="muted">
-              牆 {formatNumber(r.wallNetSqm, 2)} m² ({formatNumber(r.wallNetPing, 2)} 坪) ｜ 地{' '}
-              {formatNumber(r.floorNetSqm, 2)} m² ({formatNumber(r.floorNetPing, 2)} 坪)
-            </span>
-          </div>
-        ))}
+        <h2>各空間叫料與面積總覽</h2>
+        {summary.roomResults.map((r) => {
+          const room = project.rooms.find((rm) => rm.id === r.roomId);
+          const floorPrefix = room?.floorLevel?.trim() ? `${room.floorLevel.trim()} ` : '';
+          const displayName =
+            floorPrefix && !r.roomName.startsWith(floorPrefix.trim())
+              ? `${floorPrefix}${r.roomName}`
+              : r.roomName;
+          const roomMats = aggregateRoomMaterials(r);
+          return (
+            <div
+              key={r.roomId}
+              style={{
+                padding: '10px 0',
+                borderBottom: '1px solid var(--border)',
+              }}
+            >
+              <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                <strong>{displayName}</strong>
+                <span className="muted">
+                  牆面 {formatNumber(r.wallNetSqm, 2)} m² ({formatNumber(r.wallNetPing, 2)} 坪) ｜
+                  地坪 {formatNumber(r.floorNetSqm, 2)} m² ({formatNumber(r.floorNetPing, 2)} 坪)
+                </span>
+              </div>
+              {roomMats.length > 0 && (
+                <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 14 }}>
+                  {roomMats.map((m) => {
+                    const q =
+                      m.unit === 'm³' || m.unit === 'm'
+                        ? formatNumber(m.orderQty, 1)
+                        : formatNumber(m.orderQty, 0);
+                    return (
+                      <li key={m.key}>
+                        <strong>{m.name}</strong>：{q} {m.unit}
+                        {m.secondaryText ? `（${m.secondaryText.replace(/^實際\s*/, '實算 ')}）` : ''}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          );
+        })}
       </section>
     </div>
   );

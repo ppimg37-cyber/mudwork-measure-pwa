@@ -1,3 +1,4 @@
+import { aggregateRoomMaterials } from './aggregator';
 import { formatNumber } from './geometry';
 import { DEFAULT_GLOBAL_PRESETS, WORK_ITEM_LABELS } from './presets';
 import type { BackupPayload, GlobalPresets, Project, ProjectSummary } from './types';
@@ -37,6 +38,34 @@ export function formatLineMaterialSummary(project: Project, summary: ProjectSumm
   } else {
     for (const mat of summary.aggregatedMaterials) {
       lines.push(formatAggLine(mat));
+    }
+  }
+
+  const roomsWithMaterials = summary.roomResults
+    .map((roomRes) => {
+      const room = project.rooms.find((r) => r.id === roomRes.roomId);
+      const floorPrefix = room?.floorLevel?.trim() ? `${room.floorLevel.trim()} ` : '';
+      const displayRoomName =
+        floorPrefix && !roomRes.roomName.startsWith(floorPrefix.trim())
+          ? `${floorPrefix}${roomRes.roomName}`
+          : roomRes.roomName;
+      return {
+        displayRoomName,
+        materials: aggregateRoomMaterials(roomRes),
+      };
+    })
+    .filter((entry) => entry.materials.length > 0);
+
+  if (roomsWithMaterials.length > 0) {
+    lines.push('');
+    lines.push(SEP_LINE);
+    lines.push('【各空間叫料明細】');
+    for (const entry of roomsWithMaterials) {
+      lines.push('');
+      lines.push(`■ ${entry.displayRoomName}`);
+      for (const mat of entry.materials) {
+        lines.push(formatAggLine(mat));
+      }
     }
   }
 

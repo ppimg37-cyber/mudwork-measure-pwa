@@ -74,6 +74,8 @@ describe('LINE, CSV, and JSON exporters', () => {
     expect(brief).toContain('日期：2027-01-01');
     expect(brief).toContain('冠軍霧灰');
     expect(brief).toContain('箱');
+    expect(brief).toContain('【各空間叫料明細】');
+    expect(brief).toContain('■ 主浴');
     expect(brief).not.toContain('（（');
     expect(brief).not.toContain('））');
     expect(brief).toContain('合併進位');
