@@ -18,7 +18,15 @@ export const WORK_ITEM_LABELS: Record<WorkItemType, string> = {
   stair_plaster: '樓梯粉刷打底',
   stair_tile: '樓梯貼磁磚',
   paint: '粉光／油漆塗刷',
+  wall_finish: '牆面工程',
+  floor_tile_system: '地坪貼磚工程',
+  window_waterproof: '窗框防水',
 };
+
+export const WATERPROOF_MATERIAL_NAMES = {
+  elastic_cement: '彈性水泥／防水材 (20kg)',
+  pu: 'PU 防水材 (20kg)',
+} as const;
 
 export const DEFAULT_GLOBAL_PRESETS: GlobalPresets = {
   defaultUnit: 'cm',
@@ -327,6 +335,104 @@ export function createDefaultWorkItemParams(
         includeSkimCoat: false,
         skimCoatThicknessCm: 0.4,
         skimCoatMode: 'self_mix',
+      };
+    case 'wall_finish': {
+      const defaultW = 30;
+      const defaultH = 60;
+      return {
+        type: 'wall_finish',
+        selectedWallIds: 'all',
+        finishMode: 'paint_full',
+        wallStructure: 'rc',
+        tileHeightM: 1.8,
+        plasterToFullHeight: false,
+        includePlaster: true,
+        plasterThicknessCm: p.plaster.wallThicknessCm,
+        plasterMortarMode: 'self_mix',
+        plasterMixRatio: '1:3',
+        plasterWasteRate: p.plaster.wasteRate,
+        includeSkimCoat: true,
+        skimCoatThicknessCm: 0.4,
+        skimCoatMode: 'self_mix',
+        includeAbGlue: false,
+        abGlueJointSpacingCm: 120,
+        abGlueCoverageMPerSet: 30,
+        abGlueWasteRate: 0.05,
+        includeWaterproof: false,
+        waterproofHeightMode: '180cm',
+        waterproofCustomHeightM: 1.8,
+        waterproofMaterial: 'elastic_cement',
+        waterproofCoats: p.waterproof.defaultCoats,
+        waterproofCoverageSqmPerBucket: p.waterproof.coveragePerBucketPerCoat,
+        waterproofWasteRate: p.waterproof.wasteRate,
+        includePutty: true,
+        puttyCoverageSqmPerBucket: p.paint.puttyCoverage,
+        includePaint: true,
+        paintType: 'cement',
+        paintColorName: '百合白',
+        paintBucketSize: '1gal',
+        paintCoverageSqmPerBucket: p.paint.cement1GalCoverage,
+        paintCoats: p.paint.defaultCoats,
+        paintWasteRate: p.paint.wasteRate,
+        includePrimer: false,
+        primerCoverageSqmPerBucket: p.paint.primer1GalCoverage,
+        includeTile: false,
+        tileSpec: {
+          brandName: '',
+          modelName: '',
+          tileWidthCm: defaultW,
+          tileHeightCm: defaultH,
+          piecesPerBox: undefined,
+          pattern: 'straight',
+          wasteRate: getRecommendedTileWasteRate(defaultW, defaultH, 'straight', p),
+          adhesiveCoverageSqmPerBag: getRecommendedAdhesiveCoverage(defaultW, defaultH, p),
+        },
+        includeAdhesive: true,
+        adhesiveWasteRate: p.tile.adhesiveWasteRate,
+        includeGrout: true,
+        groutCoverageSqmPerBag: p.tile.groutCoverage,
+      };
+    }
+    case 'floor_tile_system': {
+      const floorSpec = createDefaultFloorTileSpec(p);
+      return {
+        type: 'floor_tile_system',
+        selectedFloorIds: 'all',
+        selectedWallIds: 'all',
+        bedMethod: 'hard',
+        includeWaterproof: false,
+        waterproofMaterial: 'elastic_cement',
+        waterproofRiseHeightM: 0.3,
+        waterproofCoats: p.waterproof.defaultCoats,
+        waterproofCoverageSqmPerBucket: p.waterproof.coveragePerBucketPerCoat,
+        waterproofWasteRate: p.waterproof.wasteRate,
+        includeCornerTape: false,
+        tapeRollM: p.waterproof.tapeRollM,
+        tapeWasteRate: p.waterproof.tapeWasteRate,
+        includeBed: true,
+        bedThicknessCm: 3.0,
+        bedMortarMode: 'self_mix',
+        bedMixRatio: '1:3',
+        bedWasteRate: p.plaster.wasteRate,
+        includeTile: true,
+        tileSpec: floorSpec,
+        includeAdhesive: true,
+        adhesiveWasteRate: p.tile.adhesiveWasteRate,
+        includeGrout: true,
+        groutCoverageSqmPerBag: p.tile.groutCoverage,
+      };
+    }
+    case 'window_waterproof':
+      return {
+        type: 'window_waterproof',
+        selectedWallIds: 'all',
+        waterproofMaterial: 'elastic_cement',
+        coats: p.waterproof.defaultCoats,
+        coverageSqmPerBucketPerCoat: p.waterproof.coveragePerBucketPerCoat,
+        wasteRate: p.waterproof.wasteRate,
+        includeCornerTape: false,
+        tapeRollM: p.waterproof.tapeRollM,
+        tapeWasteRate: p.waterproof.tapeWasteRate,
       };
   }
 }

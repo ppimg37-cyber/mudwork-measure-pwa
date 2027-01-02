@@ -10,7 +10,10 @@ export type WorkItemType =
   | 'waterproof'
   | 'stair_plaster'
   | 'stair_tile'
-  | 'paint';
+  | 'paint'
+  | 'wall_finish'
+  | 'floor_tile_system'
+  | 'window_waterproof';
 
 export type StairLayout = 'straight' | 'u_turn' | 'l_turn';
 
@@ -270,6 +273,110 @@ export interface PaintParams {
   skimCoatMode?: MortarMode;
 }
 
+export type WallFinishMode = 'paint_full' | 'tile_full' | 'tile_and_paint';
+export type WallStructureType = 'rc' | 'drywall';
+export type WaterproofMaterialKind = 'elastic_cement' | 'pu';
+export type WallWaterproofHeightMode = '180cm' | 'ceiling' | 'full' | 'custom';
+export type FloorBedMethod = 'hard' | 'soft';
+
+export interface WallFinishParams {
+  type: 'wall_finish';
+  selectedWallIds: string[] | 'all';
+  finishMode: WallFinishMode;
+  wallStructure: WallStructureType;
+  /** Wall tile height limit in meters when finishMode === 'tile_and_paint' (default 1.8m) */
+  tileHeightM: number;
+  /** When room has ceilingHeightM, default false uses ceiling+10cm; true uses full slab height for RC plaster */
+  plasterToFullHeight: boolean;
+  /** RC plaster base coat */
+  includePlaster: boolean;
+  plasterThicknessCm: number;
+  plasterMortarMode: MortarMode;
+  plasterMixRatio: MixRatioKey;
+  plasterWasteRate: number;
+  /** RC cement skim coat (for paint section) */
+  includeSkimCoat: boolean;
+  skimCoatThicknessCm: number;
+  skimCoatMode: MortarMode;
+  /** Drywall AB glue (1 vertical joint per 120cm) */
+  includeAbGlue: boolean;
+  abGlueJointSpacingCm: number;
+  abGlueCoverageMPerSet: number;
+  abGlueWasteRate: number;
+  /** Optional wall waterproofing */
+  includeWaterproof: boolean;
+  waterproofHeightMode: WallWaterproofHeightMode;
+  waterproofCustomHeightM: number;
+  waterproofMaterial: WaterproofMaterialKind;
+  waterproofCoats: number;
+  waterproofCoverageSqmPerBucket: number;
+  waterproofWasteRate: number;
+  /** Putty & Paint (for paint section) */
+  includePutty: boolean;
+  puttyCoverageSqmPerBucket: number;
+  includePaint: boolean;
+  paintType: PaintCategory;
+  paintColorName: string;
+  paintBucketSize: PaintBucketSize;
+  paintCoverageSqmPerBucket: number;
+  paintCoats: number;
+  paintWasteRate: number;
+  includePrimer: boolean;
+  primerCoverageSqmPerBucket: number;
+  /** Wall tiling (for tile section) */
+  includeTile: boolean;
+  tileSpec: TileSpec;
+  includeAdhesive: boolean;
+  adhesiveWasteRate: number;
+  includeGrout: boolean;
+  groutCoverageSqmPerBag: number;
+}
+
+export interface FloorTileSystemParams {
+  type: 'floor_tile_system';
+  selectedFloorIds: string[] | 'all';
+  selectedWallIds: string[] | 'all';
+  bedMethod: FloorBedMethod;
+  /** Optional floor waterproofing + wall upturn */
+  includeWaterproof: boolean;
+  waterproofMaterial: WaterproofMaterialKind;
+  /** Wall upturn rise height in meters (default 0.3m = 30cm) */
+  waterproofRiseHeightM: number;
+  waterproofCoats: number;
+  waterproofCoverageSqmPerBucket: number;
+  waterproofWasteRate: number;
+  /** Optional wall-floor corner reinforcing tape (50m/roll, total wall base length + 5%, no door deduction) */
+  includeCornerTape: boolean;
+  tapeRollM: number;
+  tapeWasteRate: number;
+  /** Floor mortar bed (hard default 3cm, soft default 5cm) */
+  includeBed: boolean;
+  bedThicknessCm: number;
+  bedMortarMode: MortarMode;
+  bedMixRatio: MixRatioKey;
+  bedWasteRate: number;
+  /** Floor tiling */
+  includeTile: boolean;
+  tileSpec: TileSpec;
+  includeAdhesive: boolean;
+  adhesiveWasteRate: number;
+  includeGrout: boolean;
+  groutCoverageSqmPerBag: number;
+}
+
+export interface WindowWaterproofParams {
+  type: 'window_waterproof';
+  selectedWallIds: string[] | 'all';
+  waterproofMaterial: WaterproofMaterialKind;
+  coats: number;
+  coverageSqmPerBucketPerCoat: number;
+  wasteRate: number;
+  /** Optional wall-floor corner reinforcing tape (50m/roll, total wall base length + 5%, no door deduction) */
+  includeCornerTape: boolean;
+  tapeRollM: number;
+  tapeWasteRate: number;
+}
+
 export type WorkItemParams =
   | BrickParams
   | PlasterParams
@@ -278,7 +385,10 @@ export type WorkItemParams =
   | WaterproofParams
   | StairPlasterParams
   | StairTileParams
-  | PaintParams;
+  | PaintParams
+  | WallFinishParams
+  | FloorTileSystemParams
+  | WindowWaterproofParams;
 
 export interface WorkItem {
   id: string;
@@ -292,6 +402,8 @@ export interface Room {
   id: string;
   name: string;
   note: string;
+  /** Optional ceiling height in meters; when set, wall tile/paint/default plaster cap at ceilingHeightM + 0.1m */
+  ceilingHeightM?: number;
   walls: WallSurface[];
   floors: FloorSurface[];
   openings: Opening[];

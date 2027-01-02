@@ -4,7 +4,17 @@ import {
   WORK_ITEM_LABELS,
 } from '../../domain/presets';
 import { createDefaultStairConfig } from '../../domain/stairGeometry';
-import type { Project, Room, TilePlacement, Unit, WorkItem, WorkItemType } from '../../domain/types';
+import type {
+  FloorBedMethod,
+  Project,
+  Room,
+  TilePlacement,
+  Unit,
+  WallFinishMode,
+  WallStructureType,
+  WorkItem,
+  WorkItemType,
+} from '../../domain/types';
 import { useAppState } from '../../state/AppContext';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ExportTab } from '../sections/ExportTab';
@@ -28,6 +38,9 @@ const WORK_ITEM_CATEGORIES: {
   items: {
     label: string;
     type: WorkItemType;
+    wallFinishMode?: WallFinishMode;
+    wallStructure?: WallStructureType;
+    floorBedMethod?: FloorBedMethod;
     tilePlacement?: TilePlacement;
     plasterTarget?: 'wall' | 'floor' | 'both';
     includeFloorBed?: boolean;
@@ -35,36 +48,54 @@ const WORK_ITEM_CATEGORIES: {
   }[];
 }[] = [
   {
-    title: '泥作結構／打底',
+    title: '牆面工程（選一次牆面，內部依工序勾選）',
     items: [
-      { label: '＋砌磚', type: 'brick' },
-      { label: '＋牆面/地坪/粉刷打底', type: 'plaster' },
+      {
+        label: '＋RC 牆面油漆（打底＋粉光＋防水＋批土＋漆）',
+        type: 'wall_finish',
+        wallFinishMode: 'paint_full',
+        wallStructure: 'rc',
+      },
+      {
+        label: '＋輕隔間牆面油漆（AB膠＋批土＋漆）',
+        type: 'wall_finish',
+        wallFinishMode: 'paint_full',
+        wallStructure: 'drywall',
+      },
+      {
+        label: '＋RC 牆面貼磚（打底＋防水＋貼磚）',
+        type: 'wall_finish',
+        wallFinishMode: 'tile_full',
+        wallStructure: 'rc',
+      },
+      {
+        label: '＋半高貼磚＋上半油漆',
+        type: 'wall_finish',
+        wallFinishMode: 'tile_and_paint',
+        wallStructure: 'rc',
+      },
+    ],
+  },
+  {
+    title: '地坪工程（硬底 3cm／軟底 5cm，可勾防水翻邊+30cm）',
+    items: [
+      { label: '＋地坪硬底貼磚（3cm）', type: 'floor_tile_system', floorBedMethod: 'hard' },
+      { label: '＋地坪軟底貼磚（5cm）', type: 'floor_tile_system', floorBedMethod: 'soft' },
       { label: '＋地坪墊高／澆置', type: 'concrete' },
     ],
   },
   {
-    title: '磁磚工程（地坪可含打底）',
+    title: '窗框與防水工程',
     items: [
-      { label: '＋牆面貼磚', type: 'tile', tilePlacement: 'wall' },
-      { label: '＋地坪貼磚（含打底）', type: 'tile', tilePlacement: 'floor', includeFloorBed: true },
-      { label: '＋地坪貼磚', type: 'tile', tilePlacement: 'floor' },
-      { label: '＋牆面＋地坪貼磚', type: 'tile', tilePlacement: 'both' },
+      { label: '＋窗框防水（崁縫總長＋30cm防水＋加強帶）', type: 'window_waterproof' },
+      { label: '＋獨立防水塗佈（全區／自訂）', type: 'waterproof' },
     ],
   },
   {
-    title: '防水工程',
-    items: [{ label: '＋防水塗佈（地坪／牆面／窗框）', type: 'waterproof' }],
-  },
-  {
-    title: '粉光／油漆工程',
+    title: '其他泥作／樓梯',
     items: [
-      { label: '＋粉光＋油漆塗刷', type: 'paint', includeSkimCoat: true },
-      { label: '＋油漆塗刷', type: 'paint' },
-    ],
-  },
-  {
-    title: '樓梯專用',
-    items: [
+      { label: '＋砌磚', type: 'brick' },
+      { label: '＋牆面/地坪/粉刷打底', type: 'plaster' },
       { label: '＋樓梯粉刷打底', type: 'stair_plaster' },
       { label: '＋樓梯貼磁磚', type: 'stair_tile' },
     ],
@@ -136,14 +167,56 @@ export function ProjectDetailPage({
   const handleAddWorkItem = (options: {
     type: WorkItemType;
     label?: string;
+    wallFinishMode?: WallFinishMode;
+    wallStructure?: WallStructureType;
+    floorBedMethod?: FloorBedMethod;
     tilePlacement?: TilePlacement;
     plasterTarget?: 'wall' | 'floor' | 'both';
     includeFloorBed?: boolean;
     includeSkimCoat?: boolean;
   }) => {
     if (!activeRoom) return;
-    const { type, tilePlacement, plasterTarget, includeFloorBed, includeSkimCoat } = options;
+    const {
+      type,
+      wallFinishMode,
+      wallStructure,
+      floorBedMethod,
+      tilePlacement,
+      plasterTarget,
+      includeFloorBed,
+      includeSkimCoat,
+    } = options;
     const item = createWorkItemWithSnapshot(type);
+
+    if (type === 'wall_finish' && item.params.type === 'wall_finish') {
+      const mode = wallFinishMode ?? 'paint_full';
+      const structure = wallStructure ?? 'rc';
+      const isRc = structure === 'rc';
+      const hasPaint = mode === 'paint_full' || mode === 'tile_and_paint';
+      const hasTile = mode === 'tile_full' || mode === 'tile_and_paint';
+      item.params = {
+        ...item.params,
+        finishMode: mode,
+        wallStructure: structure,
+        includePlaster: isRc,
+        includeSkimCoat: isRc && hasPaint,
+        includeAbGlue: !isRc && hasPaint,
+        includeWaterproof: false,
+        includePutty: hasPaint,
+        includePaint: hasPaint,
+        includeTile: hasTile,
+      };
+    }
+
+    if (type === 'floor_tile_system' && item.params.type === 'floor_tile_system') {
+      const method = floorBedMethod ?? 'hard';
+      item.params = {
+        ...item.params,
+        bedMethod: method,
+        bedThicknessCm: method === 'soft' ? 5.0 : 3.0,
+        includeAdhesive: method === 'hard',
+      };
+    }
 
     if (type === 'plaster' && item.params.type === 'plaster' && plasterTarget) {
       item.params = {

@@ -17,9 +17,31 @@ export interface WaterproofWallGeometryResult extends SurfaceGeometryResult {
 
 export interface OpeningFrameWaterproofGeometryResult {
   openingCount: number;
+  /** Total 4-edge perimeter length of all selected openings in meters (崁縫長度) */
+  totalPerimeterM: number;
   netAreaSqm: number;
   netPing: number;
   formulaText: string;
+}
+
+/**
+ * Returns the effective finish height cap for wall tile/paint/plaster:
+ * when ceilingHeightM > 0, returns ceilingHeightM + 0.1m (ceiling + 10cm);
+ * otherwise returns 'full' (slab height).
+ */
+export function getEffectiveFinishHeightM(ceilingHeightM?: number): number | 'full' {
+  if (ceilingHeightM !== undefined && Number.isFinite(ceilingHeightM) && ceilingHeightM > 0) {
+    return ceilingHeightM + 0.1;
+  }
+  return 'full';
+}
+
+export function computeWallTotalLengthM(
+  walls: WallSurface[],
+  selectedWallIds: string[] | 'all',
+): number {
+  const { selected } = selectWalls(walls, selectedWallIds);
+  return selected.reduce((sum, w) => sum + safePositive(w.lengthM), 0);
 }
 
 export function safePositive(n: number): number {
@@ -367,8 +389,23 @@ export function computeWallBandGeometry(
 }
 
 /**
- * Computes perimeter waterproofing band area around all 4 edges of a single opening type
- * including the 4 outer corners: (W + 2B)(H + 2B) - W*H = 2B(W + H) + 4B^2.
+ * Computes total 4-edge perimeter length (崁縫長度) of an opening type: 2 * (W + H) * count.
+ */
+export function computeSingleOpeningPerimeterM(
+  widthM: number,
+  heightM: number,
+  count = 1,
+): number {
+  const w = safePositive(widthM);
+  const h = safePositive(heightM);
+  const c = safePositive(count);
+  if (w === 0 || h === 0 || c === 0) return 0;
+  return 2 * (w + h) * c;
+}
+
+/**
+ * Computes perimeter waterproofing band area around all 4 edges of a single opening type:
+ * 4-edge total length × bandWidth = 2 * (W + H) * B * count.
  */
 export function computeSingleOpeningFrameWaterproofSqm(
   widthM: number,
@@ -376,23 +413,22 @@ export function computeSingleOpeningFrameWaterproofSqm(
   bandWidthM: number,
   count = 1,
 ): number {
-  const w = safePositive(widthM);
-  const h = safePositive(heightM);
+  const perim = computeSingleOpeningPerimeterM(widthM, heightM, count);
   const b = safePositive(bandWidthM);
-  const c = safePositive(count);
-  if (w === 0 || h === 0 || b === 0 || c === 0) return 0;
-  return (2 * b * (w + h) + 4 * b * b) * c;
+  if (perim === 0 || b === 0) return 0;
+  return perim * b;
 }
 
 /**
- * Computes total exterior/opposite-side perimeter waterproofing area for all openings
- * marked with `waterproofFrame: true`.
+ * Computes total exterior/opposite-side perimeter waterproofing area & caulking length
+ * for all openings marked with `waterproofFrame: true`.
  */
 export function computeOpeningFrameWaterproofGeometry(
   openings: Opening[],
   unit: Unit,
 ): OpeningFrameWaterproofGeometryResult {
   let openingCount = 0;
+  let totalPerimeterM = 0;
   let netAreaSqm = 0;
   const parts: string[] = [];
   const unitLabel = unit === 'cm' ? 'cm' : 'm';
@@ -405,23 +441,26 @@ export function computeOpeningFrameWaterproofGeometry(
     const bandM = safePositive(o.waterproofBandWidthM ?? DEFAULT_OPENING_WATERPROOF_BAND_M);
     if (w === 0 || h === 0 || count === 0 || bandM === 0) continue;
 
+    const perim = computeSingleOpeningPerimeterM(w, h, count);
     const area = computeSingleOpeningFrameWaterproofSqm(w, h, bandM, count);
+    totalPerimeterM += perim;
     netAreaSqm += area;
     openingCount += count;
     const countLabel = count > 1 ? `×${formatNumber(count, 0)}` : '';
     parts.push(
-      `${o.name}(${formatLength(w, unit)}×${formatLength(h, unit)} 四邊塗寬${formatLength(bandM, unit)}${unitLabel}${countLabel})`,
+      `${o.name}(周長${formatNumber(perim, 2)}m × 寬${formatLength(bandM, unit)}${unitLabel}${countLabel})`,
     );
   }
 
   const netPing = toPing(netAreaSqm);
   const formulaText =
     parts.length > 0
-      ? `窗框四周防水[${unitLabel}](${parts.join(' + ')}) = ${formatNumber(netAreaSqm, 2)} m² (${formatNumber(netPing, 2)} 坪)`
+      ? `窗框四周防水(${parts.join(' + ')}) = ${formatNumber(netAreaSqm, 2)} m² (${formatNumber(netPing, 2)} 坪)`
       : '';
 
   return {
     openingCount,
+    totalPerimeterM,
     netAreaSqm,
     netPing,
     formulaText,

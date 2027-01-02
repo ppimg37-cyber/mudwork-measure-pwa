@@ -1,0 +1,513 @@
+import {
+  computeWallBandGeometry,
+  computeWaterproofWallRiseGeometry,
+  formatLength,
+  formatNumber,
+  getEffectiveFinishHeightM,
+  safeNonNegative,
+  safePositive,
+  toPing,
+} from '../geometry';
+import { DEFAULT_GLOBAL_PRESETS, WATERPROOF_MATERIAL_NAMES } from '../presets';
+import type {
+  MaterialLine,
+  Room,
+  Unit,
+  WallFinishParams,
+  WorkItem,
+  WorkItemCalcResult,
+} from '../types';
+import { PAINT_CATEGORY_LABELS } from './paint';
+import { roundByStrategy } from './rounding';
+
+function formatBrandModel(brandName: string | undefined, modelName: string): string {
+  const b = (brandName ?? '').trim();
+  const m = modelName.trim();
+  if (b && m) return `${b} ${m}`;
+  return b || m;
+}
+
+export function calculateWallFinish(
+  room: Room,
+  item: WorkItem & { params: WallFinishParams },
+  unit: Unit,
+): WorkItemCalcResult {
+  const p = item.params;
+  const warnings: string[] = [];
+  const unitLabel = unit === 'cm' ? 'cm' : 'm';
+
+  const finishTop = getEffectiveFinishHeightM(room.ceilingHeightM);
+  const hasCeilingCap = finishTop !== 'full';
+
+  let tileGeom = null;
+  let paintGeom = null;
+
+  if (p.finishMode === 'paint_full') {
+    paintGeom = computeWallBandGeometry(
+      room.walls,
+      room.openings,
+      p.selectedWallIds,
+      0,
+      finishTop,
+      unit,
+    );
+  } else if (p.finishMode === 'tile_full') {
+    tileGeom = computeWallBandGeometry(
+      room.walls,
+      room.openings,
+      p.selectedWallIds,
+      0,
+      finishTop,
+      unit,
+    );
+  } else {
+    const rawSplit = safePositive(p.tileHeightM);
+    const splitH = hasCeilingCap ? Math.min(rawSplit, finishTop) : rawSplit;
+    tileGeom = computeWallBandGeometry(
+      room.walls,
+      room.openings,
+      p.selectedWallIds,
+      0,
+      splitH,
+      unit,
+    );
+    paintGeom = computeWallBandGeometry(
+      room.walls,
+      room.openings,
+      p.selectedWallIds,
+      splitH,
+      finishTop,
+      unit,
+    );
+  }
+
+  const tileAreaSqm = tileGeom?.netAreaSqm ?? 0;
+  const paintAreaSqm = paintGeom?.netAreaSqm ?? 0;
+  const totalFinishNetSqm = tileAreaSqm + paintAreaSqm;
+  const totalFinishGrossSqm = (tileGeom?.grossAreaSqm ?? 0) + (paintGeom?.grossAreaSqm ?? 0);
+  const totalFinishDedSqm = (tileGeom?.deductionAreaSqm ?? 0) + (paintGeom?.deductionAreaSqm ?? 0);
+
+  if (tileGeom?.deductionExceedsGross || paintGeom?.deductionExceedsGross) {
+    warnings.push('洞口扣減面積大於牆面總面積，淨面積已歸零，請確認尺寸。');
+  }
+  const unassignedCount = Math.max(
+    tileGeom?.unassignedOpeningsWarningCount ?? 0,
+    paintGeom?.unassignedOpeningsWarningCount ?? 0,
+  );
+  if (unassignedCount > 0) {
+    warnings.push(`有 ${unassignedCount} 筆洞口未指定所屬牆面，未計入局部牆面扣減。`);
+  }
+
+  const materials: MaterialLine[] = [];
+  const stepTags: string[] = [];
+  const formulaParts: string[] = [];
+  let totalMortarVolumeM3 = 0;
+
+  if (hasCeilingCap && room.ceilingHeightM) {
+    formulaParts.push(
+      `天花板 ${formatLength(room.ceilingHeightM, unit)}${unitLabel} → 裝修算至 ${formatLength(finishTop, unit)}${unitLabel}（+10cm）`,
+    );
+  }
+  if (tileGeom) formulaParts.push(`貼磚區：${tileGeom.formulaText}`);
+  if (paintGeom) formulaParts.push(`油漆區：${paintGeom.formulaText}`);
+
+  // 1. RC 粉刷打底
+  if (p.wallStructure === 'rc' && p.includePlaster) {
+    const plasterTop = p.plasterToFullHeight ? 'full' : finishTop;
+    const plasterGeom = computeWallBandGeometry(
+      room.walls,
+      room.openings,
+      p.selectedWallIds,
+      0,
+      plasterTop,
+      unit,
+    );
+    const thickCm = safePositive(p.plasterThicknessCm);
+    const waste = safeNonNegative(p.plasterWasteRate);
+    if (thickCm <= 0) warnings.push('粉刷打底厚度必須大於 0 cm。');
+
+    const areaCm = plasterGeom.netAreaSqm * thickCm;
+    const volumeM3 = (areaCm / 100) * (1 + waste);
+    totalMortarVolumeM3 += volumeM3;
+    const heightHint = p.plasterToFullHeight ? '樓板全高' : hasCeilingCap ? '天花板+10cm' : '全高';
+    stepTags.push(`粉刷打底(${formatNumber(thickCm, 1)}cm)`);
+    formulaParts.push(
+      `打底(${heightHint}) ${formatNumber(plasterGeom.netAreaSqm, 2)} m² × ${formatNumber(thickCm, 1)}cm → ${formatNumber(volumeM3, 3)} m³`,
+    );
+
+    if (p.plasterMortarMode === 'bagged') {
+      const kgPerSqmPerCm = DEFAULT_GLOBAL_PRESETS.plaster.bagKgPerSqmPerCm;
+      const bagWeightKg = DEFAULT_GLOBAL_PRESETS.plaster.bagWeightKg;
+      const rawBags = (areaCm * kgPerSqmPerCm * (1 + waste)) / bagWeightKg;
+      const specLabel = `${formatNumber(bagWeightKg, 0)}kg/包`;
+      materials.push({
+        aggregationKey: `水泥砂漿|袋裝打底砂漿 (${formatNumber(bagWeightKg, 0)}kg)|${specLabel}|包`,
+        category: '水泥砂漿',
+        name: `袋裝打底砂漿 (${formatNumber(bagWeightKg, 0)}kg)`,
+        spec: specLabel,
+        rawQty: rawBags,
+        displayQty: roundByStrategy(rawBags, 'ceil_int'),
+        unit: '包',
+        rounding: 'ceil_int',
+        formulaNote: `牆面打底(${heightHint}) ${formatNumber(plasterGeom.netAreaSqm, 2)} m² × ${formatNumber(thickCm, 1)}cm × ${kgPerSqmPerCm}kg ÷ ${bagWeightKg}kg × (1 + ${formatNumber(waste * 100, 1)}%)`,
+      });
+    } else {
+      const ratio = DEFAULT_GLOBAL_PRESETS.plaster.mixRatios[p.plasterMixRatio];
+      const rawCement = volumeM3 * ratio.cementBags;
+      const rawSand = volumeM3 * ratio.sandM3;
+      const approxSandBags = roundByStrategy(
+        rawSand * DEFAULT_GLOBAL_PRESETS.plaster.sandBagsPerM3,
+        'ceil_int',
+      );
+      materials.push(
+        {
+          aggregationKey: '水泥砂漿|水泥 (50kg)|50kg/包|包',
+          category: '水泥砂漿',
+          name: '水泥 (50kg)',
+          spec: '50kg/包',
+          rawQty: rawCement,
+          displayQty: roundByStrategy(rawCement, 'ceil_int'),
+          unit: '包',
+          rounding: 'ceil_int',
+          formulaNote: `牆面打底(${heightHint}) ${formatNumber(volumeM3, 3)} m³ (${p.plasterMixRatio}) × ${ratio.cementBags} 包/m³`,
+        },
+        {
+          aggregationKey: '水泥砂漿|沙子|散裝|m³',
+          category: '水泥砂漿',
+          name: '沙子',
+          spec: '散裝',
+          rawQty: rawSand,
+          displayQty: roundByStrategy(rawSand, 'ceil_0_1'),
+          unit: 'm³',
+          rounding: 'ceil_0_1',
+          formulaNote: `牆面打底(${heightHint}) ${formatNumber(volumeM3, 3)} m³ × ${ratio.sandM3}（約 ${approxSandBags} 袋）`,
+        },
+      );
+    }
+  }
+
+  // 2. RC 粉光（油漆段）
+  if (p.wallStructure === 'rc' && p.includeSkimCoat && paintGeom && paintAreaSqm > 0) {
+    const skimThickCm = safePositive(p.skimCoatThicknessCm);
+    const waste = safeNonNegative(p.plasterWasteRate);
+    if (skimThickCm <= 0) warnings.push('粉光厚度必須大於 0 cm。');
+
+    const areaCm = paintAreaSqm * skimThickCm;
+    const skimVol = (areaCm / 100) * (1 + waste);
+    totalMortarVolumeM3 += skimVol;
+    stepTags.push('粉光');
+
+    if (p.skimCoatMode === 'bagged') {
+      const kgPerSqmPerCm = DEFAULT_GLOBAL_PRESETS.plaster.bagKgPerSqmPerCm;
+      const bagWeightKg = DEFAULT_GLOBAL_PRESETS.plaster.bagWeightKg;
+      const rawBags = (areaCm * kgPerSqmPerCm * (1 + waste)) / bagWeightKg;
+      const specLabel = `${formatNumber(bagWeightKg, 0)}kg/包`;
+      materials.push({
+        aggregationKey: `水泥砂漿|袋裝粉光砂漿 (${formatNumber(bagWeightKg, 0)}kg)|${specLabel}|包`,
+        category: '水泥砂漿',
+        name: `袋裝粉光砂漿 (${formatNumber(bagWeightKg, 0)}kg)`,
+        spec: specLabel,
+        rawQty: rawBags,
+        displayQty: roundByStrategy(rawBags, 'ceil_int'),
+        unit: '包',
+        rounding: 'ceil_int',
+        formulaNote: `牆面粉光 ${formatNumber(paintAreaSqm, 2)} m² × ${formatNumber(skimThickCm, 2)}cm`,
+      });
+    } else {
+      const ratio = DEFAULT_GLOBAL_PRESETS.plaster.mixRatios['1:2'];
+      const rawCement = skimVol * ratio.cementBags;
+      const rawSand = skimVol * ratio.sandM3;
+      const approxSandBags = roundByStrategy(
+        rawSand * DEFAULT_GLOBAL_PRESETS.plaster.sandBagsPerM3,
+        'ceil_int',
+      );
+      materials.push(
+        {
+          aggregationKey: '水泥砂漿|水泥 (50kg)|50kg/包|包',
+          category: '水泥砂漿',
+          name: '水泥 (50kg)',
+          spec: '50kg/包',
+          rawQty: rawCement,
+          displayQty: roundByStrategy(rawCement, 'ceil_int'),
+          unit: '包',
+          rounding: 'ceil_int',
+          formulaNote: `牆面粉光 ${formatNumber(skimVol, 3)} m³ (1:2) × ${ratio.cementBags} 包/m³`,
+        },
+        {
+          aggregationKey: '水泥砂漿|沙子|散裝|m³',
+          category: '水泥砂漿',
+          name: '沙子',
+          spec: '散裝',
+          rawQty: rawSand,
+          displayQty: roundByStrategy(rawSand, 'ceil_0_1'),
+          unit: 'm³',
+          rounding: 'ceil_0_1',
+          formulaNote: `牆面粉光 ${formatNumber(skimVol, 3)} m³ × ${ratio.sandM3}（約 ${approxSandBags} 袋）`,
+        },
+      );
+    }
+  }
+
+  // 3. 輕隔間 AB 膠（每 120cm 一條立縫）
+  if (p.wallStructure === 'drywall' && p.includeAbGlue && paintGeom && paintAreaSqm > 0) {
+    const spacingCm = safePositive(p.abGlueJointSpacingCm) || 120;
+    const spacingM = spacingCm / 100;
+    const covMPerSet = safePositive(p.abGlueCoverageMPerSet) || 30;
+    const abWaste = safeNonNegative(p.abGlueWasteRate);
+
+    const selectedWalls =
+      p.selectedWallIds === 'all'
+        ? room.walls
+        : room.walls.filter((w) => p.selectedWallIds.includes(w.id));
+
+    const bandBottom = p.finishMode === 'tile_and_paint' ? safePositive(p.tileHeightM) : 0;
+    let totalSeamLengthM = 0;
+    let totalSeamCount = 0;
+
+    for (const w of selectedWalls) {
+      const l = safePositive(w.lengthM);
+      const h = safePositive(w.heightM);
+      const top = finishTop === 'full' ? h : Math.min(h, finishTop);
+      const effH = Math.max(0, top - bandBottom);
+      const joints = l / spacingM;
+      totalSeamCount += joints;
+      totalSeamLengthM += joints * effH;
+    }
+
+    const rawSets = (totalSeamLengthM * (1 + abWaste)) / covMPerSet;
+    stepTags.push('AB膠');
+    formulaParts.push(
+      `輕隔間立縫（每 ${formatNumber(spacingCm, 0)}cm 一條，約 ${formatNumber(totalSeamCount, 1)} 條）總長 ${formatNumber(totalSeamLengthM, 2)} m`,
+    );
+
+    materials.push({
+      aggregationKey: '油漆輔材|AB膠 (1kg/組)|1kg/組|組',
+      category: '油漆輔材',
+      name: 'AB膠 (1kg/組)',
+      spec: `1kg/組（參考 ${formatNumber(covMPerSet, 0)} m/組）`,
+      rawQty: rawSets,
+      displayQty: roundByStrategy(rawSets, 'ceil_int'),
+      unit: '組',
+      rounding: 'ceil_int',
+      formulaNote: `立縫總長 ${formatNumber(totalSeamLengthM, 2)} m（每 ${formatNumber(spacingCm, 0)}cm 一條）× (1 + ${formatNumber(abWaste * 100, 1)}%) ÷ ${formatNumber(covMPerSet, 0)} m/組`,
+    });
+  }
+
+  // 4. 選配牆面防水
+  if (p.includeWaterproof) {
+    let wpRise: number | 'full' = 1.8;
+    if (p.waterproofHeightMode === '180cm') {
+      wpRise = 1.8;
+    } else if (p.waterproofHeightMode === 'ceiling') {
+      wpRise = room.ceilingHeightM && room.ceilingHeightM > 0 ? room.ceilingHeightM : 'full';
+    } else if (p.waterproofHeightMode === 'full') {
+      wpRise = 'full';
+    } else {
+      wpRise = safePositive(p.waterproofCustomHeightM) || 1.8;
+    }
+
+    const wpGeom = computeWaterproofWallRiseGeometry(
+      room.walls,
+      room.openings,
+      p.selectedWallIds,
+      wpRise,
+      unit,
+    );
+    const coats = Math.max(1, Math.round(safePositive(p.waterproofCoats) || 2));
+    const wpCov = safePositive(p.waterproofCoverageSqmPerBucket);
+    const wpWaste = safeNonNegative(p.waterproofWasteRate);
+    const matName = WATERPROOF_MATERIAL_NAMES[p.waterproofMaterial];
+    const rawBuckets = wpCov > 0 ? (wpGeom.netAreaSqm * coats * (1 + wpWaste)) / wpCov : 0;
+
+    const wpHeightLabel =
+      wpRise === 'full' ? '全高' : `${formatLength(wpRise, unit)}${unitLabel}`;
+    stepTags.push(`防水(${wpHeightLabel})`);
+    formulaParts.push(
+      `牆面防水(${wpHeightLabel}) ${formatNumber(wpGeom.netAreaSqm, 2)} m² × ${coats} 道`,
+    );
+
+    materials.push({
+      aggregationKey: `防水材|${matName}|桶`,
+      category: '防水材',
+      name: matName,
+      spec: `單道參考 ${formatNumber(wpCov, 1)} m²/桶`,
+      rawQty: rawBuckets,
+      displayQty: roundByStrategy(rawBuckets, 'ceil_int'),
+      unit: '桶',
+      rounding: 'ceil_int',
+      formulaNote: `牆面防水(${wpHeightLabel}) ${formatNumber(wpGeom.netAreaSqm, 2)} m² × ${coats} 道 × (1 + ${formatNumber(wpWaste * 100, 1)}%) ÷ ${formatNumber(wpCov, 1)} m²/桶`,
+    });
+  }
+
+  // 5. 批土 + 底漆 + 油漆（油漆段）
+  if (paintGeom && paintAreaSqm > 0) {
+    if (p.includePutty) {
+      const puttyCov = safePositive(p.puttyCoverageSqmPerBucket);
+      const rawPutty = puttyCov > 0 ? paintAreaSqm / puttyCov : 0;
+      stepTags.push('批土');
+      materials.push({
+        aggregationKey: '油漆輔材|批土 (20kg)|20kg/桶|桶',
+        category: '油漆輔材',
+        name: '批土 (20kg)',
+        spec: '20kg/桶',
+        rawQty: rawPutty,
+        displayQty: roundByStrategy(rawPutty, 'ceil_int'),
+        unit: '桶',
+        rounding: 'ceil_int',
+        formulaNote: `牆面批土 ${formatNumber(paintAreaSqm, 2)} m² ÷ ${formatNumber(puttyCov, 1)} m²/桶`,
+      });
+    }
+
+    if (p.includePrimer) {
+      const primerCov = safePositive(p.primerCoverageSqmPerBucket);
+      const bucketLabel = p.paintBucketSize === '5gal' ? '5加侖大桶' : '1加侖桶';
+      const rawPrimer =
+        primerCov > 0 ? (paintAreaSqm * (1 + safeNonNegative(p.paintWasteRate))) / primerCov : 0;
+      materials.push({
+        aggregationKey: `油漆輔材|封閉底漆|${bucketLabel}|桶`,
+        category: '油漆輔材',
+        name: `封閉底漆（${bucketLabel}）`,
+        spec: `${bucketLabel}（1道）`,
+        rawQty: rawPrimer,
+        displayQty: roundByStrategy(rawPrimer, 'ceil_int'),
+        unit: '桶',
+        rounding: 'ceil_int',
+        formulaNote: `牆面底漆 ${formatNumber(paintAreaSqm, 2)} m² × 1 道 ÷ ${formatNumber(primerCov, 1)} m²/桶`,
+      });
+    }
+
+    if (p.includePaint) {
+      const coats = Math.max(1, Math.round(safePositive(p.paintCoats) || 2));
+      const waste = safeNonNegative(p.paintWasteRate);
+      const cov = safePositive(p.paintCoverageSqmPerBucket);
+      const catLabel = PAINT_CATEGORY_LABELS[p.paintType];
+      const colorTrimmed = p.paintColorName.trim();
+      const bucketLabel = p.paintBucketSize === '5gal' ? '5加侖大桶' : '1加侖桶';
+      const paintDisplayName = colorTrimmed
+        ? `${catLabel}（${colorTrimmed}・${bucketLabel}）`
+        : `${catLabel}（${bucketLabel}）`;
+      const rawBuckets = cov > 0 ? (paintAreaSqm * coats * (1 + waste)) / cov : 0;
+      stepTags.push(catLabel);
+      materials.push({
+        aggregationKey: `油漆|${catLabel}|${colorTrimmed}|${bucketLabel}|桶`,
+        category: '油漆',
+        name: paintDisplayName,
+        spec: `${bucketLabel}（單道 ${formatNumber(cov, 1)} m²）`,
+        rawQty: rawBuckets,
+        displayQty: roundByStrategy(rawBuckets, 'ceil_int'),
+        unit: '桶',
+        rounding: 'ceil_int',
+        formulaNote: `牆面油漆 ${formatNumber(paintAreaSqm, 2)} m² × ${coats} 道 × (1 + ${formatNumber(waste * 100, 1)}%) ÷ ${formatNumber(cov, 1)} m²/桶`,
+      });
+    }
+  }
+
+  // 6. 牆面貼磚（貼磚段）
+  if (tileGeom && tileAreaSqm > 0 && p.includeTile) {
+    const spec = p.tileSpec;
+    const tileW = safePositive(spec.tileWidthCm);
+    const tileH = safePositive(spec.tileHeightCm);
+    const tileWaste = safeNonNegative(spec.wasteRate);
+    if (tileW <= 0 || tileH <= 0) {
+      warnings.push('壁磚長寬尺寸必須大於 0 cm，片數已暫時歸零。');
+    }
+    const singleTileSqm = (tileW / 100) * (tileH / 100);
+    const rawPieces = singleTileSqm > 0 ? (tileAreaSqm / singleTileSqm) * (1 + tileWaste) : 0;
+    const displayPieces = roundByStrategy(rawPieces, 'ceil_int');
+    const sizeLabel = `${formatNumber(tileW, 1)}×${formatNumber(tileH, 1)}`;
+    const brandModel = formatBrandModel(spec.brandName, spec.modelName);
+    const displayName = brandModel ? `${sizeLabel} 壁磚（${brandModel}）` : `${sizeLabel} 壁磚`;
+    const validPiecesPerBox =
+      spec.piecesPerBox !== undefined &&
+      Number.isFinite(spec.piecesPerBox) &&
+      spec.piecesPerBox > 0
+        ? Math.floor(spec.piecesPerBox)
+        : undefined;
+    const boxHint =
+      validPiecesPerBox && displayPieces > 0
+        ? `（約 ${roundByStrategy(displayPieces / validPiecesPerBox, 'ceil_int')} 箱，${validPiecesPerBox}片/箱）`
+        : '';
+
+    stepTags.push(`貼磚(${sizeLabel})`);
+    materials.push({
+      aggregationKey: `tile|wall|${sizeLabel}|${brandModel}`,
+      category: '磁磚',
+      name: displayName,
+      spec: `${sizeLabel} cm`,
+      rawQty: rawPieces,
+      displayQty: displayPieces,
+      unit: '片',
+      rounding: 'ceil_int',
+      formulaNote: `${formatNumber(tileAreaSqm, 2)} m² ÷ ${formatNumber(singleTileSqm, 4)} m²/片 × (1 + ${formatNumber(tileWaste * 100, 1)}%)${boxHint}`,
+      tileMeta: {
+        placement: 'wall',
+        widthCm: tileW,
+        heightCm: tileH,
+        modelName: brandModel,
+        piecesPerBox: validPiecesPerBox,
+        wasteRate: tileWaste,
+      },
+    });
+
+    if (p.includeAdhesive) {
+      const cov = safePositive(spec.adhesiveCoverageSqmPerBag);
+      const adhWaste = safeNonNegative(p.adhesiveWasteRate);
+      const rawAdh = cov > 0 ? (tileAreaSqm * (1 + adhWaste)) / cov : 0;
+      materials.push({
+        aggregationKey: '黏著材|益膠泥 (25kg)|25kg/包|包',
+        category: '黏著材',
+        name: '益膠泥 (25kg)',
+        spec: '25kg/包',
+        rawQty: rawAdh,
+        displayQty: roundByStrategy(rawAdh, 'ceil_int'),
+        unit: '包',
+        rounding: 'ceil_int',
+        formulaNote: `牆面貼磚 ${formatNumber(tileAreaSqm, 2)} m² × (1 + ${formatNumber(adhWaste * 100, 1)}%) ÷ ${formatNumber(cov, 1)} m²/包`,
+      });
+    }
+
+    if (p.includeGrout) {
+      const groutCov = safePositive(p.groutCoverageSqmPerBag);
+      const rawGrout = groutCov > 0 ? tileAreaSqm / groutCov : 0;
+      materials.push({
+        aggregationKey: '填縫材|填縫劑 (2kg)|2kg/包|包',
+        category: '填縫材',
+        name: '填縫劑 (2kg)',
+        spec: '2kg/包',
+        rawQty: rawGrout,
+        displayQty: roundByStrategy(rawGrout, 'ceil_int'),
+        unit: '包',
+        rounding: 'ceil_int',
+        formulaNote: `牆面貼磚 ${formatNumber(tileAreaSqm, 2)} m² ÷ ${formatNumber(groutCov, 1)} m²/包`,
+      });
+    }
+  }
+
+  const structLabel = p.wallStructure === 'drywall' ? '輕隔間' : 'RC';
+  const modeLabel =
+    p.finishMode === 'paint_full'
+      ? '整面油漆'
+      : p.finishMode === 'tile_full'
+        ? '整面貼磚'
+        : `貼磚${formatLength(p.tileHeightM, unit)}${unitLabel}＋上半油漆`;
+
+  const autoTitle = `牆面工程・${structLabel}${modeLabel}（${stepTags.join('＋') || '未勾選工序'}）`;
+
+  return {
+    workItemId: item.id,
+    type: 'wall_finish',
+    title: item.label?.trim() || autoTitle,
+    grossAreaSqm: totalFinishGrossSqm,
+    deductionAreaSqm: totalFinishDedSqm,
+    netAreaSqm: totalFinishNetSqm,
+    netPing: toPing(totalFinishNetSqm),
+    volumeM3: totalMortarVolumeM3 > 0 ? totalMortarVolumeM3 : undefined,
+    formulaText: formulaParts.join('；'),
+    materials,
+    deductionExceedsGross: Boolean(
+      tileGeom?.deductionExceedsGross || paintGeom?.deductionExceedsGross,
+    ),
+    unassignedOpeningsWarningCount: unassignedCount,
+    warnings,
+  };
+}

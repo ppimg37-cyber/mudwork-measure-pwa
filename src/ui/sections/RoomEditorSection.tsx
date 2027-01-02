@@ -3,7 +3,9 @@ import {
   computeFloorGeometry,
   computeOpeningFrameWaterproofGeometry,
   computeSingleOpeningFrameWaterproofSqm,
+  computeSingleOpeningPerimeterM,
   computeWallGeometry,
+  formatLength,
   formatNumber,
 } from '../../domain/geometry';
 import { DEFAULT_OPENING_WATERPROOF_BAND_M } from '../../domain/presets';
@@ -33,6 +35,14 @@ const OPENING_WP_BAND_CHIPS = [
   { label: '20cm', value: 0.2 },
   { label: '30cm（標準）', value: 0.3 },
   { label: '45cm', value: 0.45 },
+];
+
+const CEILING_HEIGHT_CHIPS: { label: string; value: number | undefined }[] = [
+  { label: '無天花板（算至樓板）', value: undefined },
+  { label: '240cm', value: 2.4 },
+  { label: '250cm', value: 2.5 },
+  { label: '260cm', value: 2.6 },
+  { label: '270cm', value: 2.7 },
 ];
 
 const QUICK_OPENING_PRESETS: {
@@ -234,11 +244,10 @@ export function RoomEditorSection({
 
       {frameWpGeom.openingCount > 0 && (
         <div className="alert-info">
-          💧 窗框四周防水（外牆／對外側）：
-          <strong>
-            {formatNumber(frameWpGeom.netAreaSqm, 2)} m²（{formatNumber(frameWpGeom.netPing, 2)} 坪）
-          </strong>
-          ，共 {formatNumber(frameWpGeom.openingCount, 0)} 處開孔（於下方「防水塗佈」工項自動計料）
+          💧 窗框防水（{formatNumber(frameWpGeom.openingCount, 0)} 處）：
+          崁縫總長 <strong>{formatNumber(frameWpGeom.totalPerimeterM, 2)} m</strong>、
+          崁縫防水 <strong>{formatNumber(frameWpGeom.netAreaSqm, 2)} m²（{formatNumber(frameWpGeom.netPing, 2)} 坪）</strong>
+          （於下方「窗框防水」工項自動計料）
         </div>
       )}
 
@@ -293,6 +302,56 @@ export function RoomEditorSection({
           </button>
         </div>
       )}
+
+      {/* Ceiling height (optional) */}
+      <div
+        className="card"
+        style={{ background: 'var(--surface-alt)', borderWidth: 1, padding: 10 }}
+      >
+        <div className="field">
+          <label>天花板高度（選填：有設定時，牆面貼磚／油漆／打底預設算至「天花板 + 10cm」）</label>
+          <QuickChips
+            ariaLabel="天花板高度快選"
+            options={CEILING_HEIGHT_CHIPS.map((c) => ({
+              ...c,
+              active:
+                c.value === undefined
+                  ? !room.ceilingHeightM || room.ceilingHeightM <= 0
+                  : room.ceilingHeightM !== undefined &&
+                    Math.abs(room.ceilingHeightM - c.value) < 0.001,
+            }))}
+            onSelect={(val) =>
+              onChangeRoom((prev) => ({ ...prev, ceilingHeightM: val }))
+            }
+          />
+        </div>
+        <div className="grid-2" style={{ alignItems: 'end' }}>
+          <LengthInput
+            label="自訂天花板高度（填 0 代表無天花板）"
+            meters={room.ceilingHeightM ?? 0}
+            unit={unit}
+            onChangeMeters={(val) =>
+              onChangeRoom((prev) => ({
+                ...prev,
+                ceilingHeightM: val > 0 ? val : undefined,
+              }))
+            }
+          />
+          <div className="muted" style={{ fontSize: 13 }}>
+            {room.ceilingHeightM && room.ceilingHeightM > 0 ? (
+              <>
+                有效計算上限：
+                <strong>
+                  {formatLength(room.ceilingHeightM + 0.1, unit)} {unit}
+                </strong>
+                （天花板 + 10cm）
+              </>
+            ) : (
+              '未設定天花板：牆面將依上方各牆樓板高度計算'
+            )}
+          </div>
+        </div>
+      </div>
 
       {/* Room note */}
       <div className="field">
@@ -544,8 +603,12 @@ export function RoomEditorSection({
                   onSelect={(val) => updateOpening(o.id, { waterproofBandWidthM: val })}
                 />
                 <div className="muted" style={{ fontSize: 13 }}>
-                  單道窗框四周防水面積：<strong>{formatNumber(singleFrameArea, 2)} m²</strong>
-                  （含四邊與四角包覆，共 {o.count} 處；可於下方「防水塗佈」工項一併計料）
+                  崁縫長度（4邊總長）：
+                  <strong>
+                    {formatNumber(computeSingleOpeningPerimeterM(o.widthM, o.heightM, o.count), 2)} m
+                  </strong>
+                  ；崁縫防水（4邊總長×塗寬）：
+                  <strong>{formatNumber(singleFrameArea, 2)} m²</strong>
                 </div>
               </div>
             )}

@@ -67,6 +67,21 @@ export function reconcileRoomWallReferences(room: Room, nextWalls: WallSurface[]
           ...wi,
           params: { ...p, selectedWallIds: cleanWallIds(p.selectedWallIds, validWallIds) },
         };
+      case 'wall_finish':
+        return {
+          ...wi,
+          params: { ...p, selectedWallIds: cleanWallIds(p.selectedWallIds, validWallIds) },
+        };
+      case 'floor_tile_system':
+        return {
+          ...wi,
+          params: { ...p, selectedWallIds: cleanWallIds(p.selectedWallIds, validWallIds) },
+        };
+      case 'window_waterproof':
+        return {
+          ...wi,
+          params: { ...p, selectedWallIds: cleanWallIds(p.selectedWallIds, validWallIds) },
+        };
       case 'concrete':
         return wi;
     }
@@ -254,6 +269,93 @@ export function applyGlobalPresetsPreservingIdentity(
         wasteRate: presets.paint.wasteRate,
         puttyCoverageSqmPerBucket: presets.paint.puttyCoverage,
         primerCoverageSqmPerBucket: presets.paint.primer1GalCoverage * mult,
+      },
+    };
+  }
+
+  if (prev.type === 'wall_finish' && fresh.type === 'wall_finish') {
+    const base1Gal =
+      prev.paintType === 'latex'
+        ? presets.paint.latex1GalCoverage
+        : prev.paintType === 'exterior_waterproof'
+          ? presets.paint.exterior1GalCoverage
+          : presets.paint.cement1GalCoverage;
+    const mult = prev.paintBucketSize === '5gal' ? 5 : 1;
+    return {
+      ...workItem,
+      params: {
+        ...prev,
+        plasterThicknessCm: presets.plaster.wallThicknessCm,
+        plasterWasteRate: presets.plaster.wasteRate,
+        waterproofCoats: presets.waterproof.defaultCoats,
+        waterproofCoverageSqmPerBucket: presets.waterproof.coveragePerBucketPerCoat,
+        waterproofWasteRate: presets.waterproof.wasteRate,
+        puttyCoverageSqmPerBucket: presets.paint.puttyCoverage,
+        paintCoats: presets.paint.defaultCoats,
+        paintCoverageSqmPerBucket: base1Gal * mult,
+        paintWasteRate: presets.paint.wasteRate,
+        primerCoverageSqmPerBucket: presets.paint.primer1GalCoverage * mult,
+        tileSpec: {
+          ...prev.tileSpec,
+          wasteRate: getRecommendedTileWasteRate(
+            prev.tileSpec.tileWidthCm,
+            prev.tileSpec.tileHeightCm,
+            prev.tileSpec.pattern,
+            presets,
+          ),
+          adhesiveCoverageSqmPerBag: getRecommendedAdhesiveCoverage(
+            prev.tileSpec.tileWidthCm,
+            prev.tileSpec.tileHeightCm,
+            presets,
+          ),
+        },
+        adhesiveWasteRate: presets.tile.adhesiveWasteRate,
+        groutCoverageSqmPerBag: presets.tile.groutCoverage,
+      },
+    };
+  }
+
+  if (prev.type === 'floor_tile_system' && fresh.type === 'floor_tile_system') {
+    return {
+      ...workItem,
+      params: {
+        ...prev,
+        waterproofCoats: presets.waterproof.defaultCoats,
+        waterproofCoverageSqmPerBucket: presets.waterproof.coveragePerBucketPerCoat,
+        waterproofWasteRate: presets.waterproof.wasteRate,
+        tapeRollM: presets.waterproof.tapeRollM,
+        tapeWasteRate: presets.waterproof.tapeWasteRate,
+        bedWasteRate: presets.plaster.wasteRate,
+        tileSpec: {
+          ...prev.tileSpec,
+          wasteRate: getRecommendedTileWasteRate(
+            prev.tileSpec.tileWidthCm,
+            prev.tileSpec.tileHeightCm,
+            prev.tileSpec.pattern,
+            presets,
+          ),
+          adhesiveCoverageSqmPerBag: getRecommendedAdhesiveCoverage(
+            prev.tileSpec.tileWidthCm,
+            prev.tileSpec.tileHeightCm,
+            presets,
+          ),
+        },
+        adhesiveWasteRate: presets.tile.adhesiveWasteRate,
+        groutCoverageSqmPerBag: presets.tile.groutCoverage,
+      },
+    };
+  }
+
+  if (prev.type === 'window_waterproof' && fresh.type === 'window_waterproof') {
+    return {
+      ...workItem,
+      params: {
+        ...prev,
+        coats: presets.waterproof.defaultCoats,
+        coverageSqmPerBucketPerCoat: presets.waterproof.coveragePerBucketPerCoat,
+        wasteRate: presets.waterproof.wasteRate,
+        tapeRollM: presets.waterproof.tapeRollM,
+        tapeWasteRate: presets.waterproof.tapeWasteRate,
       },
     };
   }

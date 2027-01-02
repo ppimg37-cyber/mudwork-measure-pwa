@@ -13,6 +13,9 @@ const VALID_WORK_ITEM_TYPES = new Set([
   'stair_plaster',
   'stair_tile',
   'paint',
+  'wall_finish',
+  'floor_tile_system',
+  'window_waterproof',
 ]);
 
 export interface SharePayload {

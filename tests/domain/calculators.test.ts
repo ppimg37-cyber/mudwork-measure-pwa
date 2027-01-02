@@ -461,7 +461,7 @@ describe('five masonry calculators', () => {
     if (base.type !== 'waterproof') throw new Error('expected waterproof');
 
     // Frame-only waterproofing (interior wall/floor do not need waterproofing, only exterior window frame)
-    // Per window: (1.2 + 0.6)*(1.2 + 0.6) - 1.2*1.2 = 3.24 - 1.44 = 1.80 m2; x2 = 3.60 m2
+    // Per window: 4-edge perimeter = 2*(1.2+1.2) = 4.8m; area = 4.8 * 0.3 = 1.44 m2; x2 = 2.88 m2
     const frameOnlyItem: WorkItem = {
       id: 'wi-wp-frame-only',
       type: 'waterproof',
@@ -480,12 +480,12 @@ describe('five masonry calculators', () => {
       },
     };
     const frameOnlyRes = calculateWorkItem(room, frameOnlyItem, 'cm');
-    expect(frameOnlyRes.netAreaSqm).toBeCloseTo(3.6, 5);
+    expect(frameOnlyRes.netAreaSqm).toBeCloseTo(2.88, 5);
     expect(frameOnlyRes.warnings).toHaveLength(0);
     expect(frameOnlyRes.title).toContain('窗框四周');
     expect(frameOnlyRes.formulaText).toContain('窗框四周防水');
     const frameBucket = frameOnlyRes.materials.find((m) => m.category === '防水材');
-    expect(frameBucket?.rawQty).toBeCloseTo((3.6 * 2 * 1.05) / 15, 5);
+    expect(frameBucket?.rawQty).toBeCloseTo((2.88 * 2 * 1.05) / 15, 5);
     expect(frameBucket?.displayQty).toBe(1);
 
     // Excluding opening frames on an interior-only waterproof item ignores marked windows
@@ -517,7 +517,7 @@ describe('five masonry calculators', () => {
       },
     };
     const combinedRes = calculateWorkItem(room, combinedItem, 'cm');
-    expect(combinedRes.netAreaSqm).toBeCloseTo(15.6, 5);
+    expect(combinedRes.netAreaSqm).toBeCloseTo(14.88, 5);
     expect(combinedRes.title).toContain('窗框四周');
   });
 
@@ -591,5 +591,193 @@ describe('five masonry calculators', () => {
       'cm',
     );
     expect(plasterBothRes.title).toBe('牆面＋地坪打底（牆面1.5/地坪3cm）');
+  });
+
+  it('calculates unified wall_finish with ceiling+10cm rule, plaster full-height toggle, tile+paint split, and drywall AB glue (120cm)', () => {
+    const room: Room = {
+      id: 'r-wf',
+      name: '主臥',
+      note: '',
+      ceilingHeightM: 2.5, // effective finish cap = 2.6m (ceiling + 10cm) instead of 3.0m slab
+      walls: [{ id: 'w1', name: 'A牆', lengthM: 4.8, heightM: 3.0 }],
+      floors: [{ id: 'f1', name: '地坪', lengthM: 4.8, widthM: 3.0 }],
+      openings: [],
+      workItems: [],
+    };
+
+    const wfBase = createDefaultWorkItemParams('wall_finish', DEFAULT_GLOBAL_PRESETS);
+    if (wfBase.type !== 'wall_finish') throw new Error('expected wall_finish');
+
+    // 1. RC tile_and_paint: tile 0~1.8m (4.8*1.8=8.64m2), paint 1.8~2.6m (4.8*0.8=3.84m2), total finish = 12.48m2
+    // Plaster default uses ceiling+10cm (12.48m2 * 0.015 * 1.05 = 0.19656 m3)
+    const rcSplitParams = {
+      ...wfBase,
+      finishMode: 'tile_and_paint' as const,
+      wallStructure: 'rc' as const,
+      tileHeightM: 1.8,
+      plasterToFullHeight: false,
+      includePlaster: true,
+      includeSkimCoat: false,
+      includeWaterproof: true,
+      waterproofHeightMode: '180cm' as const,
+      includePutty: true,
+      includePaint: true,
+      includeTile: true,
+    };
+    const rcSplitItem: WorkItem = {
+      id: 'wi-wf-rc',
+      type: 'wall_finish',
+      enabled: true,
+      params: rcSplitParams,
+    };
+    const rcRes = calculateWorkItem(room, rcSplitItem, 'cm');
+    expect(rcRes.netAreaSqm).toBeCloseTo(12.48, 4);
+    expect(rcRes.volumeM3).toBeCloseTo(12.48 * 0.015 * 1.05, 5);
+    expect(rcRes.materials.some((m) => m.category === '磁磚')).toBe(true);
+    expect(rcRes.materials.some((m) => m.category === '油漆')).toBe(true);
+    expect(rcRes.materials.some((m) => m.category === '防水材')).toBe(true);
+
+    // Toggle plasterToFullHeight = true -> plaster uses 4.8 * 3.0 = 14.4 m2
+    const rcFullPlasterRes = calculateWorkItem(
+      room,
+      { ...rcSplitItem, params: { ...rcSplitParams, plasterToFullHeight: true } },
+      'cm',
+    );
+    expect(rcFullPlasterRes.volumeM3).toBeCloseTo(14.4 * 0.015 * 1.05, 5);
+
+    // 2. Drywall paint_full: AB glue 1 vertical joint per 120cm -> 4.8/1.2 = 4 joints * 2.6m = 10.4m seam length
+    const drywallItem: WorkItem = {
+      id: 'wi-wf-drywall',
+      type: 'wall_finish',
+      enabled: true,
+      params: {
+        ...wfBase,
+        finishMode: 'paint_full',
+        wallStructure: 'drywall',
+        includePlaster: false,
+        includeSkimCoat: false,
+        includeAbGlue: true,
+        abGlueJointSpacingCm: 120,
+        abGlueCoverageMPerSet: 30,
+        abGlueWasteRate: 0.05,
+        includePutty: true,
+        includePaint: true,
+        includeTile: false,
+      },
+    };
+    const dryRes = calculateWorkItem(room, drywallItem, 'cm');
+    const abMat = dryRes.materials.find((m) => m.name.includes('AB膠'));
+    expect(abMat?.rawQty).toBeCloseTo((10.4 * 1.05) / 30, 5);
+    expect(abMat?.displayQty).toBe(1);
+    expect(dryRes.materials.some((m) => m.name === '水泥 (50kg)')).toBe(false);
+  });
+
+  it('calculates floor_tile_system (hard 3cm vs soft 5cm) with optional PU/elastic waterproof (+30cm upturn) and window_waterproof', () => {
+    const room: Room = {
+      id: 'r-fl',
+      name: '浴室',
+      note: '',
+      walls: [
+        { id: 'w1', name: 'A牆', lengthM: 2.5, heightM: 2.6 },
+        { id: 'w2', name: 'B牆', lengthM: 2.0, heightM: 2.6 },
+        { id: 'w3', name: 'C牆', lengthM: 2.5, heightM: 2.6 },
+        { id: 'w4', name: 'D牆', lengthM: 2.0, heightM: 2.6 },
+      ],
+      floors: [{ id: 'f1', name: '地坪', lengthM: 2.5, widthM: 2.0 }], // 5.0 m2
+      openings: [
+        {
+          id: 'o-w1',
+          type: 'window',
+          name: '衛浴窗',
+          widthM: 0.6,
+          heightM: 0.9,
+          count: 1,
+          sillHeightM: 1.2,
+          wallId: 'w2',
+          waterproofFrame: true,
+          waterproofBandWidthM: 0.3,
+        },
+      ],
+      workItems: [],
+    };
+
+    const flBase = createDefaultWorkItemParams('floor_tile_system', DEFAULT_GLOBAL_PRESETS);
+    if (flBase.type !== 'floor_tile_system') throw new Error('expected floor_tile_system');
+
+    // Hard bed (3cm) + elastic waterproof (+30cm upturn: 5.0 + 9.0*0.3 = 7.7 m2) + corner tape (9.0m * 1.05 = 9.45m)
+    const hardRes = calculateWorkItem(
+      room,
+      {
+        id: 'wi-fl-hard',
+        type: 'floor_tile_system',
+        enabled: true,
+        params: {
+          ...flBase,
+          bedMethod: 'hard',
+          bedThicknessCm: 3.0,
+          includeWaterproof: true,
+          waterproofMaterial: 'elastic_cement',
+          waterproofRiseHeightM: 0.3,
+          includeCornerTape: true,
+          includeAdhesive: true,
+        },
+      },
+      'cm',
+    );
+    expect(hardRes.volumeM3).toBeCloseTo(5.0 * 0.03 * 1.05, 5);
+    expect(hardRes.materials.find((m) => m.category === '防水材')?.rawQty).toBeCloseTo(
+      (7.7 * 2 * 1.05) / 15,
+      5,
+    );
+    expect(hardRes.materials.find((m) => m.name.includes('牆地角加強帶'))?.rawQty).toBeCloseTo(
+      (9.0 * 1.05) / 50,
+      5,
+    );
+    expect(hardRes.materials.some((m) => m.name.includes('益膠泥'))).toBe(true);
+
+    // Soft bed (5cm) + PU waterproof, no adhesive
+    const softRes = calculateWorkItem(
+      room,
+      {
+        id: 'wi-fl-soft',
+        type: 'floor_tile_system',
+        enabled: true,
+        params: {
+          ...flBase,
+          bedMethod: 'soft',
+          bedThicknessCm: 5.0,
+          includeWaterproof: true,
+          waterproofMaterial: 'pu',
+          waterproofRiseHeightM: 0.3,
+          includeAdhesive: false,
+        },
+      },
+      'cm',
+    );
+    expect(softRes.volumeM3).toBeCloseTo(5.0 * 0.05 * 1.05, 5);
+    expect(softRes.materials.some((m) => m.name.includes('PU 防水材'))).toBe(true);
+    expect(softRes.materials.some((m) => m.name.includes('益膠泥'))).toBe(false);
+
+    // Window waterproof: perimeter = 2*(0.6+0.9) = 3.0m, area = 3.0 * 0.3 = 0.9 m2 + corner tape
+    const wwBase = createDefaultWorkItemParams('window_waterproof', DEFAULT_GLOBAL_PRESETS);
+    if (wwBase.type !== 'window_waterproof') throw new Error('expected window_waterproof');
+    const wwRes = calculateWorkItem(
+      room,
+      {
+        id: 'wi-ww',
+        type: 'window_waterproof',
+        enabled: true,
+        params: { ...wwBase, includeCornerTape: true },
+      },
+      'cm',
+    );
+    expect(wwRes.netAreaSqm).toBeCloseTo(0.9, 5);
+    const caulkLine = wwRes.materials.find((m) => m.name.includes('崁縫長度'));
+    expect(caulkLine?.rawQty).toBeCloseTo(3.0, 5);
+    expect(caulkLine?.unit).toBe('m');
+    expect(wwRes.materials.find((m) => m.name.includes('牆地角加強帶'))?.rawQty).toBeCloseTo(
+      (9.0 * 1.05) / 50,
+      5,
+    );
   });
 });

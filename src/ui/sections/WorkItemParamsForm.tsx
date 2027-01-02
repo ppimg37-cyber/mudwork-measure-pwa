@@ -1,4 +1,8 @@
-import { computeOpeningFrameWaterproofGeometry, formatNumber } from '../../domain/geometry';
+import {
+  computeOpeningFrameWaterproofGeometry,
+  formatLength,
+  formatNumber,
+} from '../../domain/geometry';
 import {
   createDefaultFloorTileSpec,
   getRecommendedAdhesiveCoverage,
@@ -10,6 +14,8 @@ import type {
   ConcreteMaterialMode,
   ConcreteParams,
   ConcreteThicknessMode,
+  FloorBedMethod,
+  FloorTileSystemParams,
   GlobalPresets,
   MixRatioKey,
   MortarMode,
@@ -26,7 +32,13 @@ import type {
   TilePlacement,
   TileSpec,
   Unit,
+  WallFinishMode,
+  WallFinishParams,
+  WallStructureType,
+  WallWaterproofHeightMode,
+  WaterproofMaterialKind,
   WaterproofParams,
+  WindowWaterproofParams,
   WorkItemParams,
 } from '../../domain/types';
 import { LengthInput, NumericInput } from '../components/NumericInput';
@@ -84,6 +96,56 @@ function WallSelector({
             onClick={() => toggleWall(w.id)}
           >
             {w.name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function FloorSelector({
+  room,
+  selectedFloorIds,
+  onChange,
+}: {
+  room: Room;
+  selectedFloorIds: string[] | 'all';
+  onChange: (next: string[] | 'all') => void;
+}) {
+  if (room.floors.length <= 1) return null;
+  const isAll = selectedFloorIds === 'all';
+  const currentSet = new Set(isAll ? room.floors.map((f) => f.id) : selectedFloorIds);
+
+  const toggleFloor = (floorId: string) => {
+    const next = new Set(currentSet);
+    if (next.has(floorId)) next.delete(floorId);
+    else next.add(floorId);
+    if (next.size === 0 || next.size === room.floors.length) {
+      onChange('all');
+    } else {
+      onChange(Array.from(next));
+    }
+  };
+
+  return (
+    <div className="field">
+      <label>適用地坪</label>
+      <div className="chips-row">
+        <button
+          type="button"
+          className={`chip ${isAll ? 'active' : ''}`}
+          onClick={() => onChange('all')}
+        >
+          全部地坪
+        </button>
+        {room.floors.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            className={`chip ${!isAll && currentSet.has(f.id) ? 'active' : ''}`}
+            onClick={() => toggleFloor(f.id)}
+          >
+            {f.name}
           </button>
         ))}
       </div>
@@ -1512,6 +1574,713 @@ export function WorkItemParamsForm({
                 </>
               )}
             </div>
+          </>
+        );
+      }
+
+      case 'wall_finish': {
+        const p = params;
+        const update = (patch: Partial<WallFinishParams>) => onChange({ ...p, ...patch });
+        const hasPaint = p.finishMode === 'paint_full' || p.finishMode === 'tile_and_paint';
+        const hasTile = p.finishMode === 'tile_full' || p.finishMode === 'tile_and_paint';
+        const hasCeiling = Boolean(room.ceilingHeightM && room.ceilingHeightM > 0);
+        const unitLabel = unit === 'cm' ? 'cm' : 'm';
+
+        const applyModeOrStructure = (
+          nextMode: WallFinishMode,
+          nextStruct: WallStructureType,
+        ) => {
+          const isRc = nextStruct === 'rc';
+          const nextHasPaint = nextMode === 'paint_full' || nextMode === 'tile_and_paint';
+          const nextHasTile = nextMode === 'tile_full' || nextMode === 'tile_and_paint';
+          update({
+            finishMode: nextMode,
+            wallStructure: nextStruct,
+            includePlaster: isRc,
+            includeSkimCoat: isRc && nextHasPaint,
+            includeAbGlue: !isRc && nextHasPaint,
+            includePutty: nextHasPaint,
+            includePaint: nextHasPaint,
+            includeTile: nextHasTile,
+          });
+        };
+
+        return (
+          <>
+            <WallSelector
+              room={room}
+              selectedWallIds={p.selectedWallIds}
+              onChange={(ids) => update({ selectedWallIds: ids })}
+            />
+
+            {hasCeiling && room.ceilingHeightM && (
+              <div className="alert-info" style={{ fontSize: 13 }}>
+                📏 已套用空間天花板高度 {formatLength(room.ceilingHeightM, unit)} {unitLabel} →
+                貼磚／油漆／打底預設算至{' '}
+                <strong>
+                  {formatLength(room.ceilingHeightM + 0.1, unit)} {unitLabel}
+                </strong>
+                （天花板 + 10cm）
+              </div>
+            )}
+
+            <div className="field">
+              <label>① 牆面施作方式</label>
+              <QuickChips
+                ariaLabel="牆面施作方式"
+                options={[
+                  {
+                    label: '整面油漆',
+                    value: 'paint_full' as WallFinishMode,
+                    active: p.finishMode === 'paint_full',
+                  },
+                  {
+                    label: '整面貼磚',
+                    value: 'tile_full' as WallFinishMode,
+                    active: p.finishMode === 'tile_full',
+                  },
+                  {
+                    label: '半高貼磚＋上半油漆',
+                    value: 'tile_and_paint' as WallFinishMode,
+                    active: p.finishMode === 'tile_and_paint',
+                  },
+                ]}
+                onSelect={(mode) =>
+                  applyModeOrStructure(mode, mode === 'tile_full' ? 'rc' : p.wallStructure)
+                }
+              />
+            </div>
+
+            {p.finishMode === 'tile_and_paint' && (
+              <div className="card" style={{ background: 'var(--surface-alt)', borderWidth: 1 }}>
+                <LengthInput
+                  label="貼磚高度（0 ~ 此高度貼磚，以上至天花板+10cm 油漆）"
+                  meters={p.tileHeightM}
+                  unit={unit}
+                  onChangeMeters={(v) => update({ tileHeightM: v })}
+                />
+                <QuickChips
+                  ariaLabel="貼磚高度快選"
+                  options={[1.2, 1.5, 1.8, 2.1].map((m) => ({
+                    label: `${Math.round(m * 100)}cm`,
+                    value: m,
+                    active: Math.abs(p.tileHeightM - m) < 0.001,
+                  }))}
+                  onSelect={(m) => update({ tileHeightM: m })}
+                />
+              </div>
+            )}
+
+            <div className="field">
+              <label>② 牆面結構類型（自動套用對應工序）</label>
+              <QuickChips
+                ariaLabel="牆面結構類型"
+                options={[
+                  {
+                    label: 'RC 結構牆面',
+                    value: 'rc' as WallStructureType,
+                    active: p.wallStructure === 'rc',
+                  },
+                  {
+                    label: '輕隔間結構牆面',
+                    value: 'drywall' as WallStructureType,
+                    active: p.wallStructure === 'drywall',
+                  },
+                ]}
+                onSelect={(struct) => applyModeOrStructure(p.finishMode, struct)}
+              />
+            </div>
+
+            <div
+              className="card"
+              style={{
+                background: 'var(--surface-alt)',
+                borderWidth: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <strong>③ 依施工順序勾選工序</strong>
+
+              {p.wallStructure === 'rc' && (
+                <>
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={p.includePlaster}
+                      onChange={(e) => update({ includePlaster: e.target.checked })}
+                    />
+                    <span>粉刷打底（預設 {p.plasterThicknessCm} cm）</span>
+                  </label>
+                  {p.includePlaster && (
+                    <div style={{ paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {hasCeiling && (
+                        <label className="checkbox-row">
+                          <input
+                            type="checkbox"
+                            checked={p.plasterToFullHeight}
+                            onChange={(e) => update({ plasterToFullHeight: e.target.checked })}
+                          />
+                          <span>粉刷打底算至樓板全高（未勾選則依天花板 + 10cm 計算）</span>
+                        </label>
+                      )}
+                      <div className="grid-2">
+                        <NumericInput
+                          label="打底厚度"
+                          value={p.plasterThicknessCm}
+                          unitLabel="cm"
+                          onChange={(v) => update({ plasterThicknessCm: v })}
+                        />
+                        <div className="field">
+                          <label>砂漿模式</label>
+                          <select
+                            className="select"
+                            value={p.plasterMortarMode}
+                            onChange={(e) =>
+                              update({ plasterMortarMode: e.target.value as MortarMode })
+                            }
+                          >
+                            <option value="self_mix">自拌水泥＋沙子 ({p.plasterMixRatio})</option>
+                            <option value="bagged">袋裝打底砂漿 (25kg)</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {hasPaint && (
+                    <>
+                      <label className="checkbox-row">
+                        <input
+                          type="checkbox"
+                          checked={p.includeSkimCoat}
+                          onChange={(e) => update({ includeSkimCoat: e.target.checked })}
+                        />
+                        <span>粉光（油漆段，預設 {p.skimCoatThicknessCm} cm）</span>
+                      </label>
+                      {p.includeSkimCoat && (
+                        <div className="grid-2" style={{ paddingLeft: 20 }}>
+                          <NumericInput
+                            label="粉光厚度"
+                            value={p.skimCoatThicknessCm}
+                            unitLabel="cm"
+                            onChange={(v) => update({ skimCoatThicknessCm: v })}
+                          />
+                          <div className="field">
+                            <label>粉光模式</label>
+                            <select
+                              className="select"
+                              value={p.skimCoatMode}
+                              onChange={(e) =>
+                                update({ skimCoatMode: e.target.value as MortarMode })
+                              }
+                            >
+                              <option value="self_mix">自拌 1:2 水泥＋細沙</option>
+                              <option value="bagged">袋裝粉光砂漿 (25kg)</option>
+                            </select>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+
+              {p.wallStructure === 'drywall' && hasPaint && (
+                <>
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={p.includeAbGlue}
+                      onChange={(e) => update({ includeAbGlue: e.target.checked })}
+                    />
+                    <span>AB 膠（每 {p.abGlueJointSpacingCm} cm 一條立縫）</span>
+                  </label>
+                  {p.includeAbGlue && (
+                    <div className="grid-2" style={{ paddingLeft: 20 }}>
+                      <NumericInput
+                        label="立縫間距"
+                        value={p.abGlueJointSpacingCm}
+                        unitLabel="cm"
+                        onChange={(v) => update({ abGlueJointSpacingCm: v })}
+                      />
+                      <NumericInput
+                        label="AB 膠每組可施作長度"
+                        value={p.abGlueCoverageMPerSet}
+                        unitLabel="m/組"
+                        onChange={(v) => update({ abGlueCoverageMPerSet: v })}
+                      />
+                    </div>
+                  )}
+                </>
+              )}
+
+              {p.wallStructure === 'rc' && (
+                <>
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={p.includeWaterproof}
+                      onChange={(e) => update({ includeWaterproof: e.target.checked })}
+                    />
+                    <span>防水（選配：浴廁 180cm／天花板高度／指定高度）</span>
+                  </label>
+                  {p.includeWaterproof && (
+                    <div style={{ paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <QuickChips
+                        ariaLabel="牆面防水高度"
+                        options={[
+                          {
+                            label: '180cm（浴廁標準）',
+                            value: '180cm' as WallWaterproofHeightMode,
+                            active: p.waterproofHeightMode === '180cm',
+                          },
+                          {
+                            label: '天花板高度',
+                            value: 'ceiling' as WallWaterproofHeightMode,
+                            active: p.waterproofHeightMode === 'ceiling',
+                          },
+                          {
+                            label: '樓板全高',
+                            value: 'full' as WallWaterproofHeightMode,
+                            active: p.waterproofHeightMode === 'full',
+                          },
+                          {
+                            label: '指定高度',
+                            value: 'custom' as WallWaterproofHeightMode,
+                            active: p.waterproofHeightMode === 'custom',
+                          },
+                        ]}
+                        onSelect={(mode) => update({ waterproofHeightMode: mode })}
+                      />
+                      {p.waterproofHeightMode === 'custom' && (
+                        <LengthInput
+                          label="指定防水高度"
+                          meters={p.waterproofCustomHeightM}
+                          unit={unit}
+                          onChangeMeters={(v) => update({ waterproofCustomHeightM: v })}
+                        />
+                      )}
+                      <div className="grid-2">
+                        <div className="field">
+                          <label>防水材種類</label>
+                          <select
+                            className="select"
+                            value={p.waterproofMaterial}
+                            onChange={(e) =>
+                              update({
+                                waterproofMaterial: e.target.value as WaterproofMaterialKind,
+                              })
+                            }
+                          >
+                            <option value="elastic_cement">彈性水泥 (20kg)</option>
+                            <option value="pu">PU 防水材 (20kg)</option>
+                          </select>
+                        </div>
+                        <NumericInput
+                          label="塗刷道數"
+                          value={p.waterproofCoats}
+                          unitLabel="道"
+                          onChange={(v) => update({ waterproofCoats: Math.max(1, Math.round(v)) })}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {hasPaint && (
+                <>
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={p.includePutty}
+                      onChange={(e) => update({ includePutty: e.target.checked })}
+                    />
+                    <span>批土 (20kg 桶)</span>
+                  </label>
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={p.includePaint}
+                      onChange={(e) => update({ includePaint: e.target.checked })}
+                    />
+                    <span>油漆（{p.paintCoats} 道）</span>
+                  </label>
+                  {p.includePaint && (
+                    <div style={{ paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div className="grid-2">
+                        <div className="field">
+                          <label>油漆種類</label>
+                          <select
+                            className="select"
+                            value={p.paintType}
+                            onChange={(e) => {
+                              const nextType = e.target.value as PaintCategory;
+                              const base1Gal =
+                                nextType === 'latex'
+                                  ? globalPresets.paint.latex1GalCoverage
+                                  : nextType === 'exterior_waterproof'
+                                    ? globalPresets.paint.exterior1GalCoverage
+                                    : globalPresets.paint.cement1GalCoverage;
+                              update({
+                                paintType: nextType,
+                                paintCoverageSqmPerBucket:
+                                  base1Gal * (p.paintBucketSize === '5gal' ? 5 : 1),
+                              });
+                            }}
+                          >
+                            <option value="cement">水泥漆</option>
+                            <option value="latex">乳膠漆</option>
+                            <option value="exterior_waterproof">外牆防水彈性漆</option>
+                          </select>
+                        </div>
+                        <div className="field">
+                          <label>色號／顏色</label>
+                          <input
+                            className="input"
+                            type="text"
+                            value={p.paintColorName}
+                            onChange={(e) => update({ paintColorName: e.target.value })}
+                          />
+                        </div>
+                      </div>
+                      <div className="grid-2">
+                        <NumericInput
+                          label="塗刷道數"
+                          value={p.paintCoats}
+                          unitLabel="道"
+                          onChange={(v) => update({ paintCoats: Math.max(1, Math.round(v)) })}
+                        />
+                        <div className="field">
+                          <label>桶裝容量</label>
+                          <select
+                            className="select"
+                            value={p.paintBucketSize}
+                            onChange={(e) => {
+                              const nextSize = e.target.value as PaintBucketSize;
+                              const base1Gal =
+                                p.paintType === 'latex'
+                                  ? globalPresets.paint.latex1GalCoverage
+                                  : p.paintType === 'exterior_waterproof'
+                                    ? globalPresets.paint.exterior1GalCoverage
+                                    : globalPresets.paint.cement1GalCoverage;
+                              update({
+                                paintBucketSize: nextSize,
+                                paintCoverageSqmPerBucket: base1Gal * (nextSize === '5gal' ? 5 : 1),
+                                primerCoverageSqmPerBucket:
+                                  globalPresets.paint.primer1GalCoverage *
+                                  (nextSize === '5gal' ? 5 : 1),
+                              });
+                            }}
+                          >
+                            <option value="1gal">1 加侖桶</option>
+                            <option value="5gal">5 加侖大桶</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {hasTile && (
+                <>
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={p.includeTile}
+                      onChange={(e) => update({ includeTile: e.target.checked })}
+                    />
+                    <span>牆面貼磚（壁磚＋益膠泥＋填縫劑）</span>
+                  </label>
+                  {p.includeTile && (
+                    <div
+                      className="card"
+                      style={{ background: 'var(--surface)', borderWidth: 1 }}
+                    >
+                      <TileSpecFields
+                        heading="壁磚規格"
+                        spec={p.tileSpec}
+                        globalPresets={globalPresets}
+                        onChange={(patch) => update({ tileSpec: { ...p.tileSpec, ...patch } })}
+                      />
+                      <div className="grid-2">
+                        <label className="checkbox-row">
+                          <input
+                            type="checkbox"
+                            checked={p.includeAdhesive}
+                            onChange={(e) => update({ includeAdhesive: e.target.checked })}
+                          />
+                          <span>含益膠泥 (25kg)</span>
+                        </label>
+                        <label className="checkbox-row">
+                          <input
+                            type="checkbox"
+                            checked={p.includeGrout}
+                            onChange={(e) => update({ includeGrout: e.target.checked })}
+                          />
+                          <span>含填縫劑 (2kg)</span>
+                        </label>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </>
+        );
+      }
+
+      case 'floor_tile_system': {
+        const p = params;
+        const update = (patch: Partial<FloorTileSystemParams>) => onChange({ ...p, ...patch });
+
+        const switchBedMethod = (method: FloorBedMethod) => {
+          update({
+            bedMethod: method,
+            bedThicknessCm: method === 'soft' ? 5.0 : 3.0,
+            includeAdhesive: method === 'hard',
+          });
+        };
+
+        return (
+          <>
+            <FloorSelector
+              room={room}
+              selectedFloorIds={p.selectedFloorIds}
+              onChange={(ids) => update({ selectedFloorIds: ids })}
+            />
+
+            <div className="field">
+              <label>① 地坪貼磚工法</label>
+              <QuickChips
+                ariaLabel="地坪貼磚工法"
+                options={[
+                  {
+                    label: '硬底貼磚（打硬底 3cm＋益膠泥貼磚）',
+                    value: 'hard' as FloorBedMethod,
+                    active: p.bedMethod === 'hard',
+                  },
+                  {
+                    label: '軟底貼磚（打軟底 5cm＋直接貼磚）',
+                    value: 'soft' as FloorBedMethod,
+                    active: p.bedMethod === 'soft',
+                  },
+                ]}
+                onSelect={switchBedMethod}
+              />
+            </div>
+
+            <div
+              className="card"
+              style={{
+                background: 'var(--surface-alt)',
+                borderWidth: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <strong>② 依施工順序勾選工序</strong>
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={p.includeWaterproof}
+                  onChange={(e) => update({ includeWaterproof: e.target.checked })}
+                />
+                <span>防水（選配：彈性水泥或 PU 防水，含牆面翻邊高度 +30cm）</span>
+              </label>
+              {p.includeWaterproof && (
+                <div style={{ paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div className="grid-2">
+                    <div className="field">
+                      <label>防水材種類</label>
+                      <select
+                        className="select"
+                        value={p.waterproofMaterial}
+                        onChange={(e) =>
+                          update({ waterproofMaterial: e.target.value as WaterproofMaterialKind })
+                        }
+                      >
+                        <option value="elastic_cement">彈性水泥 (20kg)</option>
+                        <option value="pu">PU 防水材 (20kg)</option>
+                      </select>
+                    </div>
+                    <NumericInput
+                      label="塗刷道數"
+                      value={p.waterproofCoats}
+                      unitLabel="道"
+                      onChange={(v) => update({ waterproofCoats: Math.max(1, Math.round(v)) })}
+                    />
+                  </div>
+                  <LengthInput
+                    label="牆面翻邊高度（預設 30cm）"
+                    meters={p.waterproofRiseHeightM}
+                    unit={unit}
+                    onChangeMeters={(v) => update({ waterproofRiseHeightM: v })}
+                  />
+                  <QuickChips
+                    ariaLabel="地坪防水翻邊高度"
+                    options={[0, 0.3, 0.5, 1.8].map((m) => ({
+                      label: m === 0 ? '不翻邊' : m === 0.3 ? '30cm（標準）' : `${Math.round(m * 100)}cm`,
+                      value: m,
+                      active: Math.abs(p.waterproofRiseHeightM - m) < 0.001,
+                    }))}
+                    onSelect={(m) => update({ waterproofRiseHeightM: m })}
+                  />
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={p.includeCornerTape}
+                      onChange={(e) => update({ includeCornerTape: e.target.checked })}
+                    />
+                    <span>選配：牆地角加強帶（50 m/捲，牆底總長 +5% 不扣門）</span>
+                  </label>
+                </div>
+              )}
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={p.includeBed}
+                  onChange={(e) => update({ includeBed: e.target.checked })}
+                />
+                <span>
+                  {p.bedMethod === 'soft' ? '粉刷打軟底' : '粉刷打硬底'}（{p.bedThicknessCm} cm）
+                </span>
+              </label>
+              {p.includeBed && (
+                <div className="grid-2" style={{ paddingLeft: 20 }}>
+                  <NumericInput
+                    label="打底厚度"
+                    value={p.bedThicknessCm}
+                    unitLabel="cm"
+                    onChange={(v) => update({ bedThicknessCm: v })}
+                  />
+                  <div className="field">
+                    <label>砂漿模式</label>
+                    <select
+                      className="select"
+                      value={p.bedMortarMode}
+                      onChange={(e) => update({ bedMortarMode: e.target.value as MortarMode })}
+                    >
+                      <option value="self_mix">自拌水泥＋沙子 ({p.bedMixRatio})</option>
+                      <option value="bagged">袋裝打底砂漿 (25kg)</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={p.includeTile}
+                  onChange={(e) => update({ includeTile: e.target.checked })}
+                />
+                <span>地坪貼磚</span>
+              </label>
+              {p.includeTile && (
+                <div className="card" style={{ background: 'var(--surface)', borderWidth: 1 }}>
+                  <TileSpecFields
+                    heading="地磚規格"
+                    spec={p.tileSpec}
+                    globalPresets={globalPresets}
+                    onChange={(patch) => update({ tileSpec: { ...p.tileSpec, ...patch } })}
+                  />
+                  <div className="grid-2">
+                    <label className="checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={p.includeAdhesive}
+                        onChange={(e) => update({ includeAdhesive: e.target.checked })}
+                      />
+                      <span>含益膠泥 (25kg)</span>
+                    </label>
+                    <label className="checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={p.includeGrout}
+                        onChange={(e) => update({ includeGrout: e.target.checked })}
+                      />
+                      <span>含填縫劑 (2kg)</span>
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        );
+      }
+
+      case 'window_waterproof': {
+        const p = params;
+        const update = (patch: Partial<WindowWaterproofParams>) => onChange({ ...p, ...patch });
+        const frameGeom = computeOpeningFrameWaterproofGeometry(room.openings, unit);
+        return (
+          <>
+            <div className="alert-info" style={{ fontSize: 13 }}>
+              {frameGeom.openingCount > 0 ? (
+                <>
+                  🪟 已帶入上方 <strong>{formatNumber(frameGeom.openingCount, 0)} 樘</strong>
+                  勾選窗框防水的窗戶／開孔：
+                  <br />
+                  ・崁縫長度（4邊總長）：<strong>{formatNumber(frameGeom.totalPerimeterM, 2)} m</strong>
+                  <br />
+                  ・崁縫防水面積（4邊總長×30cm）：<strong>{formatNumber(frameGeom.netAreaSqm, 2)} m²</strong>
+                </>
+              ) : (
+                '請先在上方「牆面洞口扣減」展開窗戶並勾選「需施作窗框四周防水」，此處即會自動計算崁縫長度與防水材料。'
+              )}
+            </div>
+
+            <div className="grid-2">
+              <div className="field">
+                <label>防水材種類</label>
+                <select
+                  className="select"
+                  value={p.waterproofMaterial}
+                  onChange={(e) =>
+                    update({ waterproofMaterial: e.target.value as WaterproofMaterialKind })
+                  }
+                >
+                  <option value="elastic_cement">彈性水泥 (20kg)</option>
+                  <option value="pu">PU 防水材 (20kg)</option>
+                </select>
+              </div>
+              <NumericInput
+                label="塗刷道數"
+                value={p.coats}
+                unitLabel="道"
+                onChange={(v) => update({ coats: Math.max(1, Math.round(v)) })}
+              />
+            </div>
+
+            <div className="grid-2">
+              <NumericInput
+                label="每桶單道塗佈"
+                value={p.coverageSqmPerBucketPerCoat}
+                unitLabel="m²/桶"
+                onChange={(v) => update({ coverageSqmPerBucketPerCoat: v })}
+              />
+              <NumericInput
+                label="防水材損耗率"
+                value={Number((p.wasteRate * 100).toFixed(1))}
+                unitLabel="%"
+                onChange={(v) => update({ wasteRate: Math.max(0, v / 100) })}
+              />
+            </div>
+
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={p.includeCornerTape}
+                onChange={(e) => update({ includeCornerTape: e.target.checked })}
+              />
+              <span>選配：牆地角加強帶（50 m/捲，牆底總長 +5% 不扣門）</span>
+            </label>
           </>
         );
       }
