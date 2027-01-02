@@ -1,5 +1,86 @@
 import { DEFAULT_OPENING_WATERPROOF_BAND_M, PING_PER_SQM } from './presets';
-import type { FloorSurface, Opening, Unit, WallSurface } from './types';
+import type { BeamSurface, BeamType, FloorSurface, Opening, Unit, WallSurface } from './types';
+
+export const BEAM_TYPE_LABELS: Record<BeamType, string> = {
+  long_edge: '長邊樑',
+  long_middle: '長中間樑',
+  short_edge: '短邊樑',
+  short_middle: '短中間樑',
+};
+
+export interface BeamGeometryResult {
+  beamCount: number;
+  /** Total exposed beam area if no wood ceiling */
+  rawAreaSqm: number;
+  /** Effective area counted in plaster/paint (0 when wood ceilingHeightM is set) */
+  netAreaSqm: number;
+  netPing: number;
+  excludedByCeiling: boolean;
+  formulaText: string;
+}
+
+export function isEdgeBeam(type: BeamType): boolean {
+  return type === 'long_edge' || type === 'short_edge';
+}
+
+/**
+ * Computes exposed plastering/painting area of a single beam entry when no wood ceiling exists:
+ * - Edge beam (邊樑): 1 soffit + 1 inner side = L * (W + D) * count
+ * - Middle beam (中間樑): 1 soffit + 2 sides = L * (W + 2 * D) * count
+ */
+export function computeSingleBeamSqm(beam: BeamSurface): number {
+  const l = safePositive(beam.lengthM);
+  const w = safePositive(beam.widthM);
+  const d = safePositive(beam.dropHeightM);
+  const c = safePositive(beam.count);
+  if (l === 0 || c === 0 || (w === 0 && d === 0)) return 0;
+  const exposedProfile = isEdgeBeam(beam.type) ? w + d : w + 2 * d;
+  return l * exposedProfile * c;
+}
+
+export function computeBeamGeometry(
+  beams: BeamSurface[] | undefined,
+  ceilingHeightM: number | undefined,
+  unit: Unit,
+): BeamGeometryResult {
+  const list = beams ?? [];
+  const excludedByCeiling =
+    ceilingHeightM !== undefined && Number.isFinite(ceilingHeightM) && ceilingHeightM > 0;
+  const unitLabel = unit === 'cm' ? 'cm' : 'm';
+
+  let beamCount = 0;
+  let rawAreaSqm = 0;
+  const parts: string[] = [];
+
+  for (const b of list) {
+    const area = computeSingleBeamSqm(b);
+    const c = safePositive(b.count);
+    if (area <= 0 || c <= 0) continue;
+    beamCount += c;
+    rawAreaSqm += area;
+    const countLabel = c > 1 ? `×${formatNumber(c, 0)}` : '';
+    const sideExpr = isEdgeBeam(b.type)
+      ? `寬${formatLength(b.widthM, unit)}+深${formatLength(b.dropHeightM, unit)}`
+      : `寬${formatLength(b.widthM, unit)}+2×深${formatLength(b.dropHeightM, unit)}`;
+    parts.push(`${b.name || BEAM_TYPE_LABELS[b.type]}(${formatLength(b.lengthM, unit)}×(${sideExpr})${countLabel})`);
+  }
+
+  const netAreaSqm = excludedByCeiling ? 0 : rawAreaSqm;
+  const netPing = toPing(netAreaSqm);
+  const formulaText =
+    !excludedByCeiling && parts.length > 0
+      ? `樑面粉刷[${unitLabel}](${parts.join(' + ')}) = ${formatNumber(netAreaSqm, 2)} m² (${formatNumber(netPing, 2)} 坪)`
+      : '';
+
+  return {
+    beamCount,
+    rawAreaSqm,
+    netAreaSqm,
+    netPing,
+    excludedByCeiling,
+    formulaText,
+  };
+}
 
 export interface SurfaceGeometryResult {
   grossAreaSqm: number;

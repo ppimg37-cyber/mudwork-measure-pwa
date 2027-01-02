@@ -1,16 +1,29 @@
 import { useState } from 'react';
 import {
+  BEAM_TYPE_LABELS,
+  computeBeamGeometry,
   computeFloorGeometry,
   computeOpeningFrameWaterproofGeometry,
+  computeSingleBeamSqm,
   computeSingleOpeningFrameWaterproofSqm,
   computeSingleOpeningPerimeterM,
   computeWallGeometry,
   formatLength,
   formatNumber,
+  isEdgeBeam,
 } from '../../domain/geometry';
 import { DEFAULT_OPENING_WATERPROOF_BAND_M } from '../../domain/presets';
 import { reconcileRoomWallReferences } from '../../domain/roomHelpers';
-import type { FloorSurface, Opening, OpeningType, Room, Unit, WallSurface } from '../../domain/types';
+import type {
+  BeamSurface,
+  BeamType,
+  FloorSurface,
+  Opening,
+  OpeningType,
+  Room,
+  Unit,
+  WallSurface,
+} from '../../domain/types';
 import { createRectangularWalls, generateId } from '../../storage/repository';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LengthInput, NumericInput } from '../components/NumericInput';
@@ -79,6 +92,7 @@ export function RoomEditorSection({
   const wallGeom = computeWallGeometry(room.walls, room.openings, 'all', unit);
   const floorGeom = computeFloorGeometry(room.floors, 'all', unit);
   const frameWpGeom = computeOpeningFrameWaterproofGeometry(room.openings, unit);
+  const beamGeom = computeBeamGeometry(room.beams, room.ceilingHeightM, unit);
 
   const commitApplyRect = () => {
     const newWalls = createRectangularWalls(rectLenM, rectWidM, rectHeightM);
@@ -207,6 +221,49 @@ export function RoomEditorSection({
     }));
   };
 
+  const addBeam = (beamType: BeamType) => {
+    const isLong = beamType === 'long_edge' || beamType === 'long_middle';
+    const wallLengths = room.walls.map((w) => w.lengthM).filter((l) => l > 0);
+    const floorDims = room.floors.flatMap((f) => [f.lengthM, f.widthM]).filter((d) => d > 0);
+    const candidates = floorDims.length > 0 ? floorDims : wallLengths;
+    const defaultLengthM =
+      candidates.length > 0
+        ? isLong
+          ? Math.max(...candidates)
+          : Math.min(...candidates)
+        : isLong
+          ? 3.0
+          : 2.0;
+
+    const nextBeam: BeamSurface = {
+      id: generateId('beam'),
+      type: beamType,
+      name: BEAM_TYPE_LABELS[beamType],
+      lengthM: defaultLengthM,
+      widthM: 0.3,
+      dropHeightM: 0.4,
+      count: 1,
+    };
+    onChangeRoom((prev) => ({
+      ...prev,
+      beams: [...(prev.beams ?? []), nextBeam],
+    }));
+  };
+
+  const updateBeam = (beamId: string, patch: Partial<BeamSurface>) => {
+    onChangeRoom((prev) => ({
+      ...prev,
+      beams: (prev.beams ?? []).map((b) => (b.id === beamId ? { ...b, ...patch } : b)),
+    }));
+  };
+
+  const removeBeam = (beamId: string) => {
+    onChangeRoom((prev) => ({
+      ...prev,
+      beams: (prev.beams ?? []).filter((b) => b.id !== beamId),
+    }));
+  };
+
   return (
     <section className="card" aria-label="空間尺寸與洞口扣減">
       <div className="card-title-row">
@@ -250,6 +307,25 @@ export function RoomEditorSection({
           崁縫總長 <strong>{formatNumber(frameWpGeom.totalPerimeterM, 2)} m</strong>、
           崁縫防水 <strong>{formatNumber(frameWpGeom.netAreaSqm, 2)} m²（{formatNumber(frameWpGeom.netPing, 2)} 坪）</strong>
           （於下方「窗框防水」工項自動計料）
+        </div>
+      )}
+
+      {beamGeom.beamCount > 0 && (
+        <div className="alert-info">
+          {beamGeom.excludedByCeiling ? (
+            <>
+              🏗️ 已輸入 {formatNumber(beamGeom.beamCount, 0)} 支樑（原始 {formatNumber(beamGeom.rawAreaSqm, 2)} m²），
+              因已設定天花板高度（有木作天花板包覆），目前<strong>不計入</strong>牆面粉刷／油漆；若無木作天花板請將天花板高度設為「無」。
+            </>
+          ) : (
+            <>
+              🏗️ 無木作天花板・樑面自動計入牆面粉刷／油漆：
+              <strong>
+                {formatNumber(beamGeom.netAreaSqm, 2)} m²（{formatNumber(beamGeom.netPing, 2)} 坪）
+              </strong>
+              （共 {formatNumber(beamGeom.beamCount, 0)} 支樑）
+            </>
+          )}
         </div>
       )}
 
@@ -621,6 +697,109 @@ export function RoomEditorSection({
           </div>
         );
       })}
+
+      <hr className="divider" />
+
+      {/* Beams (counted in wall plaster/paint when no wood ceiling) */}
+      <div className="card-title-row">
+        <h3>樑面（無木作天花板時計入粉刷／油漆，{(room.beams ?? []).length} 筆）</h3>
+      </div>
+      <div className="chips-row">
+        {(['long_edge', 'long_middle', 'short_edge', 'short_middle'] as BeamType[]).map((bt) => (
+          <button
+            key={bt}
+            type="button"
+            className="chip"
+            onClick={() => addBeam(bt)}
+          >
+            ＋{BEAM_TYPE_LABELS[bt]}
+          </button>
+        ))}
+      </div>
+      {(room.beams ?? []).length === 0 ? (
+        <p className="muted" style={{ margin: 0 }}>
+          若無木作天花板且需算樑面粉刷／油漆，可點上方新增「長邊樑／長中間樑／短邊樑／短中間樑」。
+        </p>
+      ) : (
+        (room.beams ?? []).map((b) => {
+          const singleBeamArea = computeSingleBeamSqm(b);
+          const edge = isEdgeBeam(b.type);
+          return (
+            <div
+              key={b.id}
+              className="card"
+              style={{ padding: 10, background: 'var(--surface-alt)', borderWidth: 1 }}
+            >
+              <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                <select
+                  className="select"
+                  style={{ width: 'auto', minHeight: 38, padding: '6px 10px' }}
+                  aria-label="樑類型"
+                  value={b.type}
+                  onChange={(e) => {
+                    const nextType = e.target.value as BeamType;
+                    updateBeam(b.id, {
+                      type: nextType,
+                      name: BEAM_TYPE_LABELS[nextType],
+                    });
+                  }}
+                >
+                  <option value="long_edge">長邊樑（1底+1側）</option>
+                  <option value="long_middle">長中間樑（1底+2側）</option>
+                  <option value="short_edge">短邊樑（1底+1側）</option>
+                  <option value="short_middle">短中間樑（1底+2側）</option>
+                </select>
+                <input
+                  className="input"
+                  style={{ flex: 1, minHeight: 38 }}
+                  aria-label="樑名稱"
+                  value={b.name}
+                  onChange={(e) => updateBeam(b.id, { name: e.target.value })}
+                />
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  style={{ minHeight: 38 }}
+                  onClick={() => removeBeam(b.id)}
+                >
+                  刪
+                </button>
+              </div>
+              <div className="grid-2">
+                <LengthInput
+                  label="樑長"
+                  meters={b.lengthM}
+                  unit={unit}
+                  onChangeMeters={(val) => updateBeam(b.id, { lengthM: val })}
+                />
+                <LengthInput
+                  label="樑寬（樑底寬）"
+                  meters={b.widthM}
+                  unit={unit}
+                  onChangeMeters={(val) => updateBeam(b.id, { widthM: val })}
+                />
+                <LengthInput
+                  label="樑深（下垂高度）"
+                  meters={b.dropHeightM}
+                  unit={unit}
+                  onChangeMeters={(val) => updateBeam(b.id, { dropHeightM: val })}
+                />
+                <NumericInput
+                  label="支數"
+                  value={b.count}
+                  unitLabel="支"
+                  onChange={(val) => updateBeam(b.id, { count: Math.max(1, Math.round(val || 1)) })}
+                />
+              </div>
+              <div className="muted" style={{ fontSize: 13 }}>
+                {edge ? '邊樑（1樑底＋1樑側）' : '中間樑（1樑底＋2樑側）'}：
+                <strong>{formatNumber(singleBeamArea, 2)} m²</strong>
+                {beamGeom.excludedByCeiling ? '（目前因有木作天花板暫不計入）' : '（已自動計入牆面粉刷／油漆）'}
+              </div>
+            </div>
+          );
+        })
+      )}
 
       <hr className="divider" />
 

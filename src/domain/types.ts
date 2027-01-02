@@ -71,6 +71,22 @@ export interface FloorSurface {
   widthM: number;
 }
 
+export type BeamType = 'long_edge' | 'long_middle' | 'short_edge' | 'short_middle';
+
+export interface BeamSurface {
+  id: string;
+  type: BeamType;
+  name: string;
+  /** Beam length in meters */
+  lengthM: number;
+  /** Beam soffit width in meters (樑寬) */
+  widthM: number;
+  /** Beam drop height below slab in meters (樑深／下垂高) */
+  dropHeightM: number;
+  /** Number of beams */
+  count: number;
+}
+
 export interface Opening {
   id: string;
   type: OpeningType;
@@ -411,6 +427,8 @@ export interface Room {
   walls: WallSurface[];
   floors: FloorSurface[];
   openings: Opening[];
+  /** Optional structural beams (長邊樑/長中間樑/短邊樑/短中間樑); included in wall plaster/paint when no wood ceiling */
+  beams?: BeamSurface[];
   stair?: StairConfig;
   workItems: WorkItem[];
 }

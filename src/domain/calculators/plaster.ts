@@ -1,5 +1,6 @@
 import { DEFAULT_GLOBAL_PRESETS } from '../presets';
 import {
+  computeBeamGeometry,
   computeFloorGeometry,
   computeWallGeometry,
   formatNumber,
@@ -33,9 +34,13 @@ export function calculatePlaster(
   const floorGeom = includeFloor
     ? computeFloorGeometry(room.floors, p.selectedFloorIds, unit)
     : null;
+  const beamGeom = includeWall
+    ? computeBeamGeometry(room.beams, room.ceilingHeightM, unit)
+    : null;
+  const beamAreaSqm = beamGeom?.netAreaSqm ?? 0;
 
   const wallMultiplier = includeWall && p.doubleSided ? 2 : 1;
-  const wallCalcAreaSqm = (wallGeom?.netAreaSqm ?? 0) * wallMultiplier;
+  const wallCalcAreaSqm = (wallGeom?.netAreaSqm ?? 0) * wallMultiplier + beamAreaSqm;
   const floorCalcAreaSqm = floorGeom?.netAreaSqm ?? 0;
   const calcAreaSqm = wallCalcAreaSqm + floorCalcAreaSqm;
   const calcPing = toPing(calcAreaSqm);
@@ -131,19 +136,21 @@ export function calculatePlaster(
   let title: string;
   let formulaText: string;
 
+  const beamExpr = beamAreaSqm > 0 && beamGeom?.formulaText ? ` ＋ ${beamGeom.formulaText}` : '';
+
   if (isBoth && wallGeom && floorGeom) {
     const doubleExpr = p.doubleSided ? ` × 2(雙面) = ${formatNumber(wallCalcAreaSqm, 2)} m²` : '';
     title =
       item.label?.trim() ||
       `牆面＋地坪打底（牆面${formatNumber(primaryThicknessCm, 1)}/地坪${formatNumber(floorThicknessCm, 1)}cm）`;
-    formulaText = `${wallGeom.formulaText}${doubleExpr} ＋ ${floorGeom.formulaText}；牆面厚 ${formatNumber(primaryThicknessCm, 1)}cm、地坪厚 ${formatNumber(floorThicknessCm, 1)}cm、損耗 ${formatNumber(wasteRate * 100, 1)}% → ${formatNumber(volumeM3, 3)} m³`;
+    formulaText = `${wallGeom.formulaText}${doubleExpr}${beamExpr} ＋ ${floorGeom.formulaText}；牆面厚 ${formatNumber(primaryThicknessCm, 1)}cm、地坪厚 ${formatNumber(floorThicknessCm, 1)}cm、損耗 ${formatNumber(wasteRate * 100, 1)}% → ${formatNumber(volumeM3, 3)} m³`;
   } else {
     const isWall = p.surfaceTarget === 'wall';
     const sideTag = isWall ? (p.doubleSided ? '雙面牆面' : '牆面') : '地坪';
     const doubleExpr = isWall && p.doubleSided ? ` × 2(雙面) = ${formatNumber(calcAreaSqm, 2)} m²` : '';
     const geomExpr = (isWall ? wallGeom : floorGeom)?.formulaText ?? '';
     title = item.label?.trim() || `${sideTag}打底（${formatNumber(primaryThicknessCm, 1)}cm）`;
-    formulaText = `${geomExpr}${doubleExpr}；厚 ${formatNumber(primaryThicknessCm, 1)}cm、損耗 ${formatNumber(wasteRate * 100, 1)}% → ${formatNumber(volumeM3, 3)} m³`;
+    formulaText = `${geomExpr}${doubleExpr}${isWall ? beamExpr : ''}；厚 ${formatNumber(primaryThicknessCm, 1)}cm、損耗 ${formatNumber(wasteRate * 100, 1)}% → ${formatNumber(volumeM3, 3)} m³`;
   }
 
   return {

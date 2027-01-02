@@ -1,5 +1,6 @@
 import { DEFAULT_GLOBAL_PRESETS } from '../presets';
 import {
+  computeBeamGeometry,
   computeFloorGeometry,
   computeWallBandGeometry,
   formatLength,
@@ -38,6 +39,9 @@ export function calculatePaint(
   const wallGeom = p.includeWalls
     ? computeWallBandGeometry(room.walls, room.openings, p.selectedWallIds, wallStartM, 'full', unit)
     : null;
+  const beamGeom = p.includeWalls
+    ? computeBeamGeometry(room.beams, room.ceilingHeightM, unit)
+    : null;
   const ceilingGeom = p.includeCeiling
     ? computeFloorGeometry(room.floors, p.selectedFloorIds, unit)
     : null;
@@ -61,6 +65,10 @@ export function calculatePaint(
   if (wallGeom) {
     totalArea += wallGeom.netAreaSqm;
     exprParts.push(wallGeom.formulaText);
+  }
+  if (beamGeom && beamGeom.netAreaSqm > 0) {
+    totalArea += beamGeom.netAreaSqm;
+    exprParts.push(beamGeom.formulaText);
   }
   if (ceilingGeom) {
     totalArea += ceilingGeom.netAreaSqm;

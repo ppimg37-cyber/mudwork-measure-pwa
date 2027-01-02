@@ -419,6 +419,11 @@ export function cloneRoomWithFreshIds(source: Room, options: CloneRoomOptions = 
     wallId: o.wallId === 'all_walls' ? 'all_walls' : (wallIdMap.get(o.wallId) ?? 'all_walls'),
   }));
 
+  const nextBeams = cloned.beams?.map((b) => ({
+    ...b,
+    id: generateId('beam'),
+  }));
+
   const nextStair = cloned.stair
     ? {
         ...cloned.stair,
@@ -483,6 +488,7 @@ export function cloneRoomWithFreshIds(source: Room, options: CloneRoomOptions = 
     walls: nextWalls,
     floors: nextFloors,
     openings: nextOpenings,
+    beams: nextBeams,
     stair: nextStair,
     workItems: nextWorkItems,
   };

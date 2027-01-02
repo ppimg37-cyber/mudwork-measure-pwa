@@ -780,4 +780,67 @@ describe('five masonry calculators', () => {
       5,
     );
   });
+
+  it('includes 4 beam types (long/short edge & middle) in wall plaster & paint only when no wood ceiling is set', () => {
+    const baseRoom: Room = {
+      id: 'r-beam',
+      name: '客廳',
+      note: '',
+      walls: [{ id: 'w1', name: 'A牆', lengthM: 4.0, heightM: 3.0 }], // 12.0 m2
+      floors: [{ id: 'f1', name: '地坪', lengthM: 4.0, widthM: 3.0 }],
+      openings: [],
+      beams: [
+        { id: 'b1', type: 'long_edge', name: '長邊樑', lengthM: 4.0, widthM: 0.3, dropHeightM: 0.4, count: 1 }, // 4*(0.3+0.4)=2.8
+        { id: 'b2', type: 'long_middle', name: '長中間樑', lengthM: 4.0, widthM: 0.3, dropHeightM: 0.4, count: 1 }, // 4*(0.3+0.8)=4.4
+        { id: 'b3', type: 'short_edge', name: '短邊樑', lengthM: 3.0, widthM: 0.3, dropHeightM: 0.4, count: 1 }, // 3*(0.3+0.4)=2.1
+        { id: 'b4', type: 'short_middle', name: '短中間樑', lengthM: 3.0, widthM: 0.3, dropHeightM: 0.4, count: 1 }, // 3*(0.3+0.8)=3.3
+      ], // total beams = 12.6 m2
+      workItems: [],
+    };
+
+    const plasterBase = createDefaultWorkItemParams('plaster', DEFAULT_GLOBAL_PRESETS);
+    if (plasterBase.type !== 'plaster') throw new Error('expected plaster');
+    const plasterItem: WorkItem = {
+      id: 'wi-p-beam',
+      type: 'plaster',
+      enabled: true,
+      params: { ...plasterBase, surfaceTarget: 'wall', thicknessCm: 1.5, wasteRate: 0.05 },
+    };
+
+    // Without wood ceiling -> wall 12.0 + beams 12.6 = 24.6 m2
+    const noCeilingPlaster = calculateWorkItem(baseRoom, plasterItem, 'cm');
+    expect(noCeilingPlaster.netAreaSqm).toBeCloseTo(24.6, 4);
+    expect(noCeilingPlaster.formulaText).toContain('樑面粉刷');
+
+    // Also included in unified wall_finish (RC paint_full)
+    const wfBase = createDefaultWorkItemParams('wall_finish', DEFAULT_GLOBAL_PRESETS);
+    if (wfBase.type !== 'wall_finish') throw new Error('expected wall_finish');
+    const wfItem: WorkItem = {
+      id: 'wi-wf-beam',
+      type: 'wall_finish',
+      enabled: true,
+      params: {
+        ...wfBase,
+        finishMode: 'paint_full',
+        wallStructure: 'rc',
+        includePlaster: true,
+        includeSkimCoat: false,
+        includePutty: true,
+        includePaint: true,
+      },
+    };
+    const noCeilingWf = calculateWorkItem(baseRoom, wfItem, 'cm');
+    expect(noCeilingWf.netAreaSqm).toBeCloseTo(24.6, 4);
+    expect(noCeilingWf.volumeM3).toBeCloseTo(24.6 * 0.015 * 1.05, 5);
+
+    // With wood ceiling (2.5m -> cap 2.6m) -> beams excluded!
+    const withCeilingRoom: Room = { ...baseRoom, ceilingHeightM: 2.5 };
+    const withCeilingPlaster = calculateWorkItem(withCeilingRoom, plasterItem, 'cm');
+    expect(withCeilingPlaster.netAreaSqm).toBeCloseTo(12.0, 4);
+    expect(withCeilingPlaster.formulaText).not.toContain('樑面粉刷');
+
+    const withCeilingWf = calculateWorkItem(withCeilingRoom, wfItem, 'cm');
+    // Wall 4.0 * 2.6 = 10.4 m2 (no beams)
+    expect(withCeilingWf.netAreaSqm).toBeCloseTo(10.4, 4);
+  });
 });
