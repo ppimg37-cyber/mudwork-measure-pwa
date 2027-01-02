@@ -138,6 +138,7 @@ export function createDefaultWorkItemParams(
         selectedFloorIds: 'all',
         doubleSided: false,
         thicknessCm: p.plaster.wallThicknessCm,
+        floorThicknessCm: p.plaster.floorThicknessCm,
         mortarMode: 'self_mix',
         mixRatio: '1:3',
         bagKgPerSqmPerCm: p.plaster.bagKgPerSqmPerCm,

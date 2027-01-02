@@ -4,6 +4,7 @@ import {
   formatNumber,
   safeNonNegative,
   safePositive,
+  toPing,
 } from '../geometry';
 import type {
   MaterialLine,
@@ -21,22 +22,33 @@ export function calculateTile(
   unit: Unit,
 ): WorkItemCalcResult {
   const p = item.params;
-  const isWall = p.placement === 'wall';
-  const geom = isWall
+  const includeWall = p.placement === 'wall' || p.placement === 'both';
+  const includeFloor = p.placement === 'floor' || p.placement === 'both';
+  const isBoth = p.placement === 'both';
+
+  const wallGeom = includeWall
     ? computeWallGeometry(room.walls, room.openings, p.selectedWallIds, unit)
-    : computeFloorGeometry(room.floors, p.selectedFloorIds, unit);
+    : null;
+  const floorGeom = includeFloor
+    ? computeFloorGeometry(room.floors, p.selectedFloorIds, unit)
+    : null;
+
+  const grossAreaSqm = (wallGeom?.grossAreaSqm ?? 0) + (floorGeom?.grossAreaSqm ?? 0);
+  const deductionAreaSqm = wallGeom?.deductionAreaSqm ?? 0;
+  const netAreaSqm = (wallGeom?.netAreaSqm ?? 0) + (floorGeom?.netAreaSqm ?? 0);
+  const netPing = toPing(netAreaSqm);
 
   const tileW = safePositive(p.tileWidthCm);
   const tileH = safePositive(p.tileHeightCm);
   const wasteRate = safeNonNegative(p.wasteRate);
   const warnings: string[] = [];
 
-  if (geom.deductionExceedsGross) {
+  if (wallGeom?.deductionExceedsGross) {
     warnings.push('洞口扣減面積大於牆面總面積，淨面積已歸零，請確認尺寸。');
   }
-  if (geom.unassignedOpeningsWarningCount > 0) {
+  if ((wallGeom?.unassignedOpeningsWarningCount ?? 0) > 0) {
     warnings.push(
-      `有 ${geom.unassignedOpeningsWarningCount} 筆洞口未指定所屬牆面，未計入局部牆面扣減。`,
+      `有 ${wallGeom?.unassignedOpeningsWarningCount} 筆洞口未指定所屬牆面，未計入局部牆面扣減。`,
     );
   }
   if (tileW <= 0 || tileH <= 0) {
@@ -45,10 +57,10 @@ export function calculateTile(
 
   const singleTileSqm = (tileW / 100) * (tileH / 100);
   const rawPieces =
-    singleTileSqm > 0 ? (geom.netAreaSqm / singleTileSqm) * (1 + wasteRate) : 0;
+    singleTileSqm > 0 ? (netAreaSqm / singleTileSqm) * (1 + wasteRate) : 0;
   const displayPieces = roundByStrategy(rawPieces, 'ceil_int');
 
-  const placementLabel = isWall ? '壁磚' : '地磚';
+  const placementLabel = isBoth ? '牆地磚' : p.placement === 'wall' ? '壁磚' : '地磚';
   const sizeLabel = `${formatNumber(tileW, 1)}×${formatNumber(tileH, 1)}`;
   const modelTrimmed = p.modelName.trim();
   const displayName = modelTrimmed
@@ -75,7 +87,7 @@ export function calculateTile(
       displayQty: displayPieces,
       unit: '片',
       rounding: 'ceil_int',
-      formulaNote: `${formatNumber(geom.netAreaSqm, 2)} m² ÷ ${formatNumber(singleTileSqm, 4)} m²/片 × (1 + ${formatNumber(wasteRate * 100, 1)}%)${boxHint}`,
+      formulaNote: `${formatNumber(netAreaSqm, 2)} m² ÷ ${formatNumber(singleTileSqm, 4)} m²/片 × (1 + ${formatNumber(wasteRate * 100, 1)}%)${boxHint}`,
       tileMeta: {
         placement: p.placement,
         widthCm: tileW,
@@ -93,7 +105,7 @@ export function calculateTile(
     if (coverage <= 0) {
       warnings.push('益膠泥每包覆蓋面積必須大於 0 m²。');
     }
-    const rawAdh = coverage > 0 ? (geom.netAreaSqm * (1 + adhWaste)) / coverage : 0;
+    const rawAdh = coverage > 0 ? (netAreaSqm * (1 + adhWaste)) / coverage : 0;
     materials.push({
       aggregationKey: '黏著材|益膠泥 (25kg)|25kg/包|包',
       category: '黏著材',
@@ -103,7 +115,7 @@ export function calculateTile(
       displayQty: roundByStrategy(rawAdh, 'ceil_int'),
       unit: '包',
       rounding: 'ceil_int',
-      formulaNote: `${formatNumber(geom.netAreaSqm, 2)} m² × (1 + ${formatNumber(adhWaste * 100, 1)}%) ÷ ${formatNumber(coverage, 1)} m²/包`,
+      formulaNote: `${formatNumber(netAreaSqm, 2)} m² × (1 + ${formatNumber(adhWaste * 100, 1)}%) ÷ ${formatNumber(coverage, 1)} m²/包`,
     });
   }
 
@@ -112,7 +124,7 @@ export function calculateTile(
     if (groutCov <= 0) {
       warnings.push('填縫劑每包覆蓋面積必須大於 0 m²。');
     }
-    const rawGrout = groutCov > 0 ? geom.netAreaSqm / groutCov : 0;
+    const rawGrout = groutCov > 0 ? netAreaSqm / groutCov : 0;
     materials.push({
       aggregationKey: '填縫材|填縫劑 (2kg)|2kg/包|包',
       category: '填縫材',
@@ -122,22 +134,26 @@ export function calculateTile(
       displayQty: roundByStrategy(rawGrout, 'ceil_int'),
       unit: '包',
       rounding: 'ceil_int',
-      formulaNote: `${formatNumber(geom.netAreaSqm, 2)} m² ÷ ${formatNumber(groutCov, 1)} m²/包`,
+      formulaNote: `${formatNumber(netAreaSqm, 2)} m² ÷ ${formatNumber(groutCov, 1)} m²/包`,
     });
   }
+
+  const exprParts: string[] = [];
+  if (wallGeom) exprParts.push(wallGeom.formulaText);
+  if (floorGeom) exprParts.push(floorGeom.formulaText);
 
   return {
     workItemId: item.id,
     type: 'tile',
     title: item.label?.trim() || `貼${displayName}`,
-    grossAreaSqm: geom.grossAreaSqm,
-    deductionAreaSqm: geom.deductionAreaSqm,
-    netAreaSqm: geom.netAreaSqm,
-    netPing: geom.netPing,
-    formulaText: `${geom.formulaText}；規格 ${sizeLabel}cm、損耗 ${formatNumber(wasteRate * 100, 1)}%`,
+    grossAreaSqm,
+    deductionAreaSqm,
+    netAreaSqm,
+    netPing,
+    formulaText: `${exprParts.join(' ＋ ')}；規格 ${sizeLabel}cm、損耗 ${formatNumber(wasteRate * 100, 1)}%`,
     materials,
-    deductionExceedsGross: geom.deductionExceedsGross,
-    unassignedOpeningsWarningCount: geom.unassignedOpeningsWarningCount,
+    deductionExceedsGross: Boolean(wallGeom?.deductionExceedsGross),
+    unassignedOpeningsWarningCount: wallGeom?.unassignedOpeningsWarningCount ?? 0,
     warnings,
   };
 }

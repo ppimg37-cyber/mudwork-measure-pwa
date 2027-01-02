@@ -128,6 +128,79 @@ describe('five masonry calculators', () => {
     const mortarBag = baggedRes.materials.find((m) => m.name.includes('袋裝打底砂漿'));
     expect(mortarBag?.rawQty).toBeCloseTo(22.68, 4);
     expect(mortarBag?.displayQty).toBe(23);
+
+    // Wall + Floor combined plastering with independent thicknesses (wall 1.5cm, floor 3.0cm)
+    const bothItem: WorkItem = {
+      id: 'wi-plaster-both',
+      type: 'plaster',
+      enabled: true,
+      params: {
+        ...params,
+        surfaceTarget: 'both',
+        doubleSided: false,
+        thicknessCm: 1.5,
+        floorThicknessCm: 3.0,
+        wasteRate: 0.05,
+        mortarMode: 'self_mix',
+      },
+    };
+    const bothRes = calculateWorkItem(room, bothItem, 'cm');
+    // Wall 10m2 * 0.015 + Floor 10m2 * 0.03 = 0.15 + 0.30 = 0.45 * 1.05 = 0.4725 m3
+    expect(bothRes.netAreaSqm).toBeCloseTo(20, 4);
+    expect(bothRes.volumeM3).toBeCloseTo(0.4725, 5);
+    const bothCement = bothRes.materials.find((m) => m.name.includes('水泥'));
+    expect(bothCement?.rawQty).toBeCloseTo(4.725, 4);
+    expect(bothRes.formulaText).toContain('牆面');
+    expect(bothRes.formulaText).toContain('地坪');
+
+    // Bagged mode for wall + floor combined
+    const bothBaggedRes = calculateWorkItem(
+      room,
+      {
+        ...bothItem,
+        params: {
+          ...params,
+          surfaceTarget: 'both',
+          thicknessCm: 1.5,
+          floorThicknessCm: 3.0,
+          wasteRate: 0.05,
+          mortarMode: 'bagged',
+        },
+      },
+      'cm',
+    );
+    // (10*1.5 + 10*3.0) * 18 * 1.05 / 25 = 45 * 18 * 1.05 / 25 = 34.02 bags
+    const bothBag = bothBaggedRes.materials.find((m) => m.name.includes('袋裝打底砂漿'));
+    expect(bothBag?.rawQty).toBeCloseTo(34.02, 4);
+  });
+
+  it('calculates wall + floor combined tiling when same tile is used on both surfaces', () => {
+    const room = makeSimpleRoom(10, 5); // wall 10m2 + floor 5m2 = 15m2
+    const base = createDefaultWorkItemParams('tile', DEFAULT_GLOBAL_PRESETS);
+    if (base.type !== 'tile') throw new Error('expected tile');
+    const bothTile: WorkItem = {
+      id: 'wi-tile-both',
+      type: 'tile',
+      enabled: true,
+      params: {
+        ...base,
+        placement: 'both',
+        modelName: '通鋪灰',
+        tileWidthCm: 60,
+        tileHeightCm: 60,
+        wasteRate: 0.08,
+        adhesiveCoverageSqmPerBag: 3.0,
+        includeGrout: true,
+      },
+    };
+    const res = calculateWorkItem(room, bothTile, 'cm');
+    expect(res.netAreaSqm).toBeCloseTo(15, 4);
+    const tileMat = res.materials.find((m) => m.category === '磁磚');
+    // 15 / 0.36 * 1.08 = 45 pcs
+    expect(tileMat?.rawQty).toBeCloseTo(45, 4);
+    expect(tileMat?.displayQty).toBe(45);
+    expect(res.formulaText).toContain('牆面');
+    expect(res.formulaText).toContain('地坪');
   });
 
   it('calculates wall 30x60 and floor 30x30 tiles matching spec 7.1 worked example', () => {

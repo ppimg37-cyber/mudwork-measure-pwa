@@ -55,11 +55,14 @@ export interface BrickParams {
 
 export interface PlasterParams {
   type: 'plaster';
-  surfaceTarget: 'wall' | 'floor';
+  surfaceTarget: 'wall' | 'floor' | 'both';
   selectedWallIds: string[] | 'all';
   selectedFloorIds: string[] | 'all';
   doubleSided: boolean;
+  /** Wall thickness (or single-surface thickness when surfaceTarget is 'floor') in cm */
   thicknessCm: number;
+  /** Floor thickness in cm when surfaceTarget is 'both' */
+  floorThicknessCm?: number;
   mortarMode: MortarMode;
   mixRatio: MixRatioKey;
   bagKgPerSqmPerCm: number;
@@ -67,7 +70,7 @@ export interface PlasterParams {
   wasteRate: number;
 }
 
-export type TilePlacement = 'wall' | 'floor';
+export type TilePlacement = 'wall' | 'floor' | 'both';
 export type TilePattern = 'straight' | 'stagger' | 'diagonal';
 
 export interface TileParams {

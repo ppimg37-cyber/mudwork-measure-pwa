@@ -112,9 +112,10 @@ export function applyGlobalPresetsPreservingIdentity(
       params: {
         ...prev,
         thicknessCm:
-          prev.surfaceTarget === 'wall'
-            ? presets.plaster.wallThicknessCm
-            : presets.plaster.floorThicknessCm,
+          prev.surfaceTarget === 'floor'
+            ? presets.plaster.floorThicknessCm
+            : presets.plaster.wallThicknessCm,
+        floorThicknessCm: presets.plaster.floorThicknessCm,
         bagKgPerSqmPerCm: presets.plaster.bagKgPerSqmPerCm,
         bagWeightKg: presets.plaster.bagWeightKg,
         wasteRate: presets.plaster.wasteRate,

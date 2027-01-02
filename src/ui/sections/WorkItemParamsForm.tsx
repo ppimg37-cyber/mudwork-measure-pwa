@@ -207,6 +207,8 @@ export function WorkItemParamsForm({
       case 'plaster': {
         const p = params;
         const update = (patch: Partial<PlasterParams>) => onChange({ ...p, ...patch });
+        const includeWall = p.surfaceTarget === 'wall' || p.surfaceTarget === 'both';
+        const isBoth = p.surfaceTarget === 'both';
         return (
           <>
             <div className="field">
@@ -215,19 +217,34 @@ export function WorkItemParamsForm({
                 options={[
                   { label: '牆面粉刷', value: 'wall' as const, active: p.surfaceTarget === 'wall' },
                   { label: '地坪打底', value: 'floor' as const, active: p.surfaceTarget === 'floor' },
+                  { label: '牆＋地一起算', value: 'both' as const, active: p.surfaceTarget === 'both' },
                 ]}
-                onSelect={(target) =>
-                  update({
-                    surfaceTarget: target,
-                    thicknessCm:
-                      target === 'wall'
-                        ? globalPresets.plaster.wallThicknessCm
-                        : globalPresets.plaster.floorThicknessCm,
-                  })
-                }
+                onSelect={(target) => {
+                  if (target === 'both') {
+                    update({
+                      surfaceTarget: 'both',
+                      thicknessCm:
+                        p.surfaceTarget === 'wall'
+                          ? p.thicknessCm
+                          : globalPresets.plaster.wallThicknessCm,
+                      floorThicknessCm:
+                        p.surfaceTarget === 'floor'
+                          ? p.thicknessCm
+                          : (p.floorThicknessCm ?? globalPresets.plaster.floorThicknessCm),
+                    });
+                  } else {
+                    update({
+                      surfaceTarget: target,
+                      thicknessCm:
+                        target === 'wall'
+                          ? globalPresets.plaster.wallThicknessCm
+                          : (p.floorThicknessCm ?? globalPresets.plaster.floorThicknessCm),
+                    });
+                  }
+                }}
               />
             </div>
-            {p.surfaceTarget === 'wall' && (
+            {includeWall && (
               <>
                 <WallSelector
                   room={room}
@@ -240,24 +257,47 @@ export function WorkItemParamsForm({
                     checked={p.doubleSided}
                     onChange={(e) => update({ doubleSided: e.target.checked })}
                   />
-                  <span>雙面粉刷（面積 × 2，新砌隔間牆適用）</span>
+                  <span>牆面雙面粉刷（牆面積 × 2，新砌隔間牆適用）</span>
                 </label>
               </>
             )}
-            <div className="grid-2">
-              <NumericInput
-                label="粉刷厚度"
-                value={p.thicknessCm}
-                unitLabel="cm"
-                onChange={(v) => update({ thicknessCm: v })}
-              />
-              <NumericInput
-                label="損耗率"
-                value={Number((p.wasteRate * 100).toFixed(1))}
-                unitLabel="%"
-                onChange={(v) => update({ wasteRate: v / 100 })}
-              />
-            </div>
+            {isBoth ? (
+              <div className="grid-3">
+                <NumericInput
+                  label="牆面厚度"
+                  value={p.thicknessCm}
+                  unitLabel="cm"
+                  onChange={(v) => update({ thicknessCm: v })}
+                />
+                <NumericInput
+                  label="地坪厚度"
+                  value={p.floorThicknessCm ?? globalPresets.plaster.floorThicknessCm}
+                  unitLabel="cm"
+                  onChange={(v) => update({ floorThicknessCm: v })}
+                />
+                <NumericInput
+                  label="損耗率"
+                  value={Number((p.wasteRate * 100).toFixed(1))}
+                  unitLabel="%"
+                  onChange={(v) => update({ wasteRate: v / 100 })}
+                />
+              </div>
+            ) : (
+              <div className="grid-2">
+                <NumericInput
+                  label="粉刷厚度"
+                  value={p.thicknessCm}
+                  unitLabel="cm"
+                  onChange={(v) => update({ thicknessCm: v })}
+                />
+                <NumericInput
+                  label="損耗率"
+                  value={Number((p.wasteRate * 100).toFixed(1))}
+                  unitLabel="%"
+                  onChange={(v) => update({ wasteRate: v / 100 })}
+                />
+              </div>
+            )}
             <div className="grid-2">
               <div className="field">
                 <label>砂漿模式</label>
@@ -344,11 +384,12 @@ export function WorkItemParamsForm({
                 options={[
                   { label: '壁磚（牆面）', value: 'wall' as TilePlacement, active: p.placement === 'wall' },
                   { label: '地磚（地坪）', value: 'floor' as TilePlacement, active: p.placement === 'floor' },
+                  { label: '牆＋地同款', value: 'both' as TilePlacement, active: p.placement === 'both' },
                 ]}
                 onSelect={(pl) => update({ placement: pl })}
               />
             </div>
-            {p.placement === 'wall' && (
+            {(p.placement === 'wall' || p.placement === 'both') && (
               <WallSelector
                 room={room}
                 selectedWallIds={p.selectedWallIds}

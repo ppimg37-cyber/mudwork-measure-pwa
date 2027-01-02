@@ -48,18 +48,24 @@ export function QuickCalcPage({ onSavedToProject, onToast }: QuickCalcPageProps)
 
   const usesFloor =
     params.type === 'concrete' ||
-    (params.type === 'plaster' && params.surfaceTarget === 'floor') ||
-    (params.type === 'tile' && params.placement === 'floor') ||
+    (params.type === 'plaster' &&
+      (params.surfaceTarget === 'floor' || params.surfaceTarget === 'both')) ||
+    (params.type === 'tile' &&
+      (params.placement === 'floor' || params.placement === 'both')) ||
     (params.type === 'waterproof' && params.includeFloor);
 
   const usesWall =
     params.type === 'brick' ||
-    (params.type === 'plaster' && params.surfaceTarget === 'wall') ||
-    (params.type === 'tile' && params.placement === 'wall') ||
+    (params.type === 'plaster' &&
+      (params.surfaceTarget === 'wall' || params.surfaceTarget === 'both')) ||
+    (params.type === 'tile' &&
+      (params.placement === 'wall' || params.placement === 'both')) ||
     (params.type === 'waterproof' && params.includeWall);
 
+  const usesBothSurfaces = usesWall && usesFloor;
+
   const tempRoom = useMemo<Room>(() => {
-    const isWaterproof = params.type === 'waterproof';
+    const splitWallFloor = params.type === 'waterproof' || usesBothSurfaces;
     return {
       id: 'quick-room',
       name: roomName.trim() || '現場快算區',
@@ -68,9 +74,9 @@ export function QuickCalcPage({ onSavedToProject, onToast }: QuickCalcPageProps)
         ? [
             {
               id: 'qw1',
-              name: isWaterproof ? '快算牆面總周長' : '快算牆面',
-              lengthM: isWaterproof ? wpWallPerimeterM : lenM,
-              heightM: isWaterproof ? wpWallHeightM : heightOrWidthM,
+              name: splitWallFloor ? '快算牆面總周長' : '快算牆面',
+              lengthM: splitWallFloor ? wpWallPerimeterM : lenM,
+              heightM: splitWallFloor ? wpWallHeightM : heightOrWidthM,
             },
           ]
         : [],
@@ -96,6 +102,7 @@ export function QuickCalcPage({ onSavedToProject, onToast }: QuickCalcPageProps)
     };
   }, [
     params.type,
+    usesBothSurfaces,
     roomName,
     usesWall,
     usesFloor,
@@ -192,12 +199,12 @@ export function QuickCalcPage({ onSavedToProject, onToast }: QuickCalcPageProps)
 
         <section className="card">
           <h2>快速輸入尺寸（{unit}）</h2>
-          {params.type === 'waterproof' ? (
+          {params.type === 'waterproof' || usesBothSurfaces ? (
             <>
               <div className="alert-info">
-                防水快算支援分開輸入<strong>地坪長×寬</strong>與<strong>牆面總周長（例如 4 面牆加總）</strong>；若需逐牆扣門窗請至「案場」使用矩形快建。
+                牆＋地合算支援分開輸入<strong>地坪長×寬</strong>與<strong>牆面總周長（例如 4 面牆加總）</strong>；若需逐牆扣門窗請至「案場」使用矩形快建。
               </div>
-              {params.includeFloor && (
+              {usesFloor && (
                 <div className="grid-2">
                   <LengthInput label="地坪長" meters={lenM} unit={unit} onChangeMeters={setLenM} />
                   <LengthInput
@@ -208,7 +215,7 @@ export function QuickCalcPage({ onSavedToProject, onToast }: QuickCalcPageProps)
                   />
                 </div>
               )}
-              {params.includeWall && (
+              {usesWall && (
                 <div className="grid-2">
                   <LengthInput
                     label="牆面總周長"
