@@ -1,3 +1,4 @@
+import { generateId } from '../storage/repository';
 import {
   createDefaultWorkItemParams,
   getRecommendedAdhesiveCoverage,
@@ -361,4 +362,128 @@ export function applyGlobalPresetsPreservingIdentity(
   }
 
   return { ...workItem, params: fresh };
+}
+
+function remapIds(
+  ids: string[] | 'all',
+  idMap: Map<string, string>,
+): string[] | 'all' {
+  if (ids === 'all') return 'all';
+  const mapped = ids.map((id) => idMap.get(id)).filter((id): id is string => Boolean(id));
+  return mapped.length > 0 ? mapped : 'all';
+}
+
+export interface CloneRoomOptions {
+  targetFloorLevel?: string;
+  targetName?: string;
+  /** If provided (> 0), overrides floorClearHeightM and updates all cloned wall heights to this value */
+  overrideWallHeightM?: number;
+}
+
+/**
+ * Deep-clones a Room with brand-new IDs for the room, walls, floors, openings, stair parts,
+ * and work items, while accurately remapping opening.wallId and every work item's selectedWallIds
+ * and selectedFloorIds so edits on the cloned room never collide with the source room.
+ */
+export function cloneRoomWithFreshIds(source: Room, options: CloneRoomOptions = {}): Room {
+  const cloned = structuredClone(source);
+  const wallIdMap = new Map<string, string>();
+  const floorIdMap = new Map<string, string>();
+
+  const overrideH =
+    options.overrideWallHeightM !== undefined &&
+    Number.isFinite(options.overrideWallHeightM) &&
+    options.overrideWallHeightM > 0
+      ? options.overrideWallHeightM
+      : undefined;
+
+  const nextWalls = cloned.walls.map((w) => {
+    const newId = generateId('wall');
+    wallIdMap.set(w.id, newId);
+    return {
+      ...w,
+      id: newId,
+      heightM: overrideH ?? w.heightM,
+    };
+  });
+
+  const nextFloors = cloned.floors.map((f) => {
+    const newId = generateId('floor');
+    floorIdMap.set(f.id, newId);
+    return { ...f, id: newId };
+  });
+
+  const nextOpenings = cloned.openings.map((o) => ({
+    ...o,
+    id: generateId('open'),
+    wallId: o.wallId === 'all_walls' ? 'all_walls' : (wallIdMap.get(o.wallId) ?? 'all_walls'),
+  }));
+
+  const nextStair = cloned.stair
+    ? {
+        ...cloned.stair,
+        flights: cloned.stair.flights.map((fl) => ({ ...fl, id: generateId('flt') })),
+        landings: cloned.stair.landings.map((ld) => ({ ...ld, id: generateId('lnd') })),
+      }
+    : undefined;
+
+  const nextWorkItems: WorkItem[] = cloned.workItems.map((wi) => {
+    const p = wi.params;
+    const newId = generateId('wi');
+    switch (p.type) {
+      case 'brick':
+      case 'stair_plaster':
+      case 'stair_tile':
+      case 'wall_finish':
+      case 'window_waterproof':
+        return {
+          ...wi,
+          id: newId,
+          params: { ...p, selectedWallIds: remapIds(p.selectedWallIds, wallIdMap) },
+        };
+      case 'concrete':
+        return {
+          ...wi,
+          id: newId,
+          params: { ...p, selectedFloorIds: remapIds(p.selectedFloorIds, floorIdMap) },
+        };
+      case 'plaster':
+      case 'tile':
+      case 'waterproof':
+      case 'paint':
+      case 'floor_tile_system':
+        return {
+          ...wi,
+          id: newId,
+          params: {
+            ...p,
+            selectedWallIds: remapIds(p.selectedWallIds, wallIdMap),
+            selectedFloorIds: remapIds(p.selectedFloorIds, floorIdMap),
+          },
+        };
+    }
+  });
+
+  let nextName = options.targetName?.trim() || cloned.name;
+  const nextFloor =
+    options.targetFloorLevel !== undefined ? options.targetFloorLevel : cloned.floorLevel;
+  if (!options.targetName && nextFloor && cloned.floorLevel && nextFloor !== cloned.floorLevel) {
+    // If room name starts with source floor prefix (e.g. "1F主浴"), replace with target floor ("2F主浴")
+    if (nextName.startsWith(cloned.floorLevel)) {
+      nextName = `${nextFloor}${nextName.slice(cloned.floorLevel.length)}`;
+    }
+  }
+
+  return {
+    ...cloned,
+    id: generateId('room'),
+    name: nextName,
+    floorLevel: nextFloor,
+    floorClearHeightM: overrideH ?? cloned.floorClearHeightM,
+    walls: nextWalls,
+    floors: nextFloors,
+    openings: nextOpenings,
+    stair: nextStair,
+    workItems: nextWorkItems,
+  };
 }

@@ -402,6 +402,10 @@ export interface Room {
   id: string;
   name: string;
   note: string;
+  /** Optional floor label, e.g. '1F', '2F', '3F', 'RF', 'B1' */
+  floorLevel?: string;
+  /** Optional floor clear height / slab-to-slab height in meters (樓層淨高) */
+  floorClearHeightM?: number;
   /** Optional ceiling height in meters; when set, wall tile/paint/default plaster cap at ceilingHeightM + 0.1m */
   ceilingHeightM?: number;
   walls: WallSurface[];

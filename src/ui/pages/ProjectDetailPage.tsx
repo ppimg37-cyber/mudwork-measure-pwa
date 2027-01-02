@@ -3,6 +3,7 @@ import {
   createDefaultFloorTileSpec,
   WORK_ITEM_LABELS,
 } from '../../domain/presets';
+import { cloneRoomWithFreshIds } from '../../domain/roomHelpers';
 import { createDefaultStairConfig } from '../../domain/stairGeometry';
 import type {
   FloorBedMethod,
@@ -17,11 +18,38 @@ import type {
 } from '../../domain/types';
 import { useAppState } from '../../state/AppContext';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { LengthInput } from '../components/NumericInput';
+import { QuickChips } from '../components/QuickChips';
 import { ExportTab } from '../sections/ExportTab';
 import { PrintSheet } from '../sections/PrintSheet';
 import { RoomEditorSection } from '../sections/RoomEditorSection';
 import { SummaryTab } from '../sections/SummaryTab';
 import { WorkItemCard } from '../sections/WorkItemCard';
+
+const FLOOR_LEVEL_PRESETS = ['1F', '2F', '3F', '4F', '5F', 'RF', 'B1'] as const;
+const FLOOR_CLEAR_HEIGHT_CHIPS = [
+  { label: '280cm', value: 2.8 },
+  { label: '300cm', value: 3.0 },
+  { label: '320cm', value: 3.2 },
+  { label: '340cm', value: 3.4 },
+];
+const QUICK_ROOM_NAMES = [
+  '客廳',
+  '餐廳',
+  '廚房',
+  '主臥',
+  '次臥',
+  '客房',
+  '書房',
+  '主浴',
+  '客浴',
+  '前陽台',
+  '後陽台',
+  '玄關',
+  '儲藏室',
+  '走道',
+  '樓梯間',
+] as const;
 
 export type ProjectSubTab = 'measure' | 'summary' | 'export';
 
@@ -123,6 +151,13 @@ export function ProjectDetailPage({
   const [selectedRoomId, setSelectedRoomId] = useState<string>(project.rooms[0]?.id ?? '');
   const [showAddRoom, setShowAddRoom] = useState(false);
   const [newRoomName, setNewRoomName] = useState('');
+  const [newRoomFloor, setNewRoomFloor] = useState<string>('1F');
+  const [newRoomClearHeightM, setNewRoomClearHeightM] = useState<number>(3.0);
+  const [batchRoomNames, setBatchRoomNames] = useState<string[]>([]);
+  const [showCopyPanel, setShowCopyPanel] = useState(false);
+  const [copyScope, setCopyScope] = useState<'floor' | 'room'>('floor');
+  const [copyTargetFloors, setCopyTargetFloors] = useState<string[]>(['2F', '3F']);
+  const [copyOverrideHeightM, setCopyOverrideHeightM] = useState<number>(0);
   const [deleteRoomTarget, setDeleteRoomTarget] = useState<Room | null>(null);
 
   const activeRoom =
@@ -136,21 +171,105 @@ export function ProjectDetailPage({
     }));
   };
 
+  const toggleBatchRoomPreset = (preset: string) => {
+    setBatchRoomNames((prev) =>
+      prev.includes(preset) ? prev.filter((name) => name !== preset) : [...prev, preset],
+    );
+  };
+
+  const appendCustomBatchRoom = () => {
+    const trimmed = newRoomName.trim();
+    if (!trimmed) return;
+    setBatchRoomNames((prev) => [...prev, trimmed]);
+    setNewRoomName('');
+  };
+
   const handleAddRoom = (e: React.FormEvent) => {
     e.preventDefault();
-    const finalName = newRoomName.trim() || `空間 ${project.rooms.length + 1}`;
-    const room = createDefaultRoom(finalName);
-    if (finalName.includes('樓梯')) {
-      room.stair = createDefaultStairConfig('u_turn');
+    const pendingNames = [...batchRoomNames];
+    if (newRoomName.trim()) {
+      pendingNames.push(newRoomName.trim());
     }
+    if (pendingNames.length === 0) {
+      pendingNames.push(`空間 ${project.rooms.length + 1}`);
+    }
+
+    const floorTrim = newRoomFloor.trim() || undefined;
+    const clearH = newRoomClearHeightM > 0 ? newRoomClearHeightM : undefined;
+
+    const createdRooms: Room[] = pendingNames.map((rawName) => {
+      const room = createDefaultRoom(rawName);
+      room.floorLevel = floorTrim;
+      room.floorClearHeightM = clearH;
+      if (rawName.includes('樓梯')) {
+        room.stair = createDefaultStairConfig('u_turn');
+      }
+      return room;
+    });
+
     updateProject(project.id, (prev) => ({
       ...prev,
-      rooms: [...prev.rooms, room],
+      rooms: [...prev.rooms, ...createdRooms],
     }));
-    setSelectedRoomId(room.id);
+    setSelectedRoomId(createdRooms[0].id);
     setNewRoomName('');
+    setBatchRoomNames([]);
     setShowAddRoom(false);
-    onToast(`已新增空間：${room.name}`);
+    const floorTag = floorTrim ? `${floorTrim} ` : '';
+    onToast(
+      createdRooms.length === 1
+        ? `已新增空間：${floorTag}${createdRooms[0].name}`
+        : `已一次新增 ${floorTag}${createdRooms.length} 個空間`,
+    );
+  };
+
+  const toggleCopyTargetFloor = (floor: string) => {
+    setCopyTargetFloors((prev) =>
+      prev.includes(floor) ? prev.filter((f) => f !== floor) : [...prev, floor],
+    );
+  };
+
+  const handleExecuteCopy = () => {
+    if (!activeRoom) return;
+    const sourceFloor = activeRoom.floorLevel?.trim();
+    const sourceRooms =
+      copyScope === 'floor' && sourceFloor
+        ? project.rooms.filter((r) => (r.floorLevel?.trim() ?? '') === sourceFloor)
+        : [activeRoom];
+
+    const targets = copyTargetFloors.filter((f) => f.trim().length > 0);
+    if (targets.length === 0) {
+      onToast('請至少選擇一個目標樓層');
+      return;
+    }
+
+    const overrideH = copyOverrideHeightM > 0 ? copyOverrideHeightM : undefined;
+    const created: Room[] = [];
+    for (const targetFloor of targets) {
+      for (const src of sourceRooms) {
+        const isSameFloorSingle =
+          copyScope === 'room' && targetFloor === (src.floorLevel?.trim() ?? '');
+        created.push(
+          cloneRoomWithFreshIds(src, {
+            targetFloorLevel: targetFloor,
+            targetName: isSameFloorSingle ? `${src.name}（複製）` : undefined,
+            overrideWallHeightM: overrideH,
+          }),
+        );
+      }
+    }
+
+    updateProject(project.id, (prev) => ({
+      ...prev,
+      rooms: [...prev.rooms, ...created],
+    }));
+    if (created.length > 0) {
+      setSelectedRoomId(created[0].id);
+    }
+    setShowCopyPanel(false);
+    onToast(
+      `已複製 ${sourceRooms.length} 個空間至 ${targets.join('、')}（共新增 ${created.length} 個空間，可直接細部修正）`,
+    );
   };
 
   const handleDeleteRoom = (room: Room) => {
@@ -384,6 +503,7 @@ export function ProjectDetailPage({
                   className={`chip ${activeRoom?.id === r.id ? 'active' : ''}`}
                   onClick={() => setSelectedRoomId(r.id)}
                 >
+                  {r.floorLevel ? `${r.floorLevel} ` : ''}
                   {r.name} ({r.workItems.filter((w) => w.enabled).length})
                 </button>
               ))}
@@ -391,7 +511,13 @@ export function ProjectDetailPage({
                 type="button"
                 className="chip"
                 style={{ borderStyle: 'dashed' }}
-                onClick={() => setShowAddRoom((v) => !v)}
+                onClick={() => {
+                  if (!showAddRoom && activeRoom) {
+                    setNewRoomFloor(activeRoom.floorLevel || '1F');
+                    setNewRoomClearHeightM(activeRoom.floorClearHeightM || 3.0);
+                  }
+                  setShowAddRoom((v) => !v);
+                }}
               >
                 ＋新增空間
               </button>
@@ -399,69 +525,330 @@ export function ProjectDetailPage({
 
             {showAddRoom && (
               <form className="card" onSubmit={handleAddRoom}>
+                <div className="card-title-row">
+                  <h3>一次批次新增空間（可多選位置）</h3>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => setShowAddRoom(false)}
+                  >
+                    收合
+                  </button>
+                </div>
+
                 <div className="field">
-                  <label htmlFor="new-room-name">空間名稱</label>
-                  <input
-                    id="new-room-name"
-                    className="input"
-                    type="text"
-                    placeholder="例如：客浴、廚房、前陽台"
-                    value={newRoomName}
-                    onChange={(e) => setNewRoomName(e.target.value)}
+                  <label>① 所屬樓層</label>
+                  <div className="chips-row">
+                    {FLOOR_LEVEL_PRESETS.map((fl) => (
+                      <button
+                        key={fl}
+                        type="button"
+                        className={`chip ${newRoomFloor === fl ? 'active' : ''}`}
+                        onClick={() => setNewRoomFloor(fl)}
+                      >
+                        {fl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid-2" style={{ alignItems: 'end' }}>
+                  <div className="field">
+                    <label htmlFor="new-room-floor-custom">自訂樓層名稱</label>
+                    <input
+                      id="new-room-floor-custom"
+                      className="input"
+                      type="text"
+                      placeholder="例如：1F、2F、夾層"
+                      value={newRoomFloor}
+                      onChange={(e) => setNewRoomFloor(e.target.value)}
+                    />
+                  </div>
+                  <LengthInput
+                    label="該樓層淨高（預設牆高）"
+                    meters={newRoomClearHeightM}
+                    unit={project.defaultUnit}
+                    onChangeMeters={setNewRoomClearHeightM}
                   />
                 </div>
-                <div className="chips-row">
-                  {[
-                    '主浴',
-                    '客浴',
-                    '廚房',
-                    '前陽台',
-                    '後陽台',
-                    '客廳',
-                    '主臥',
-                    '客房',
-                    '儲藏室',
-                    '走道',
-                    '樓梯間',
-                  ].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      className={`chip ${newRoomName === preset ? 'active' : ''}`}
-                      onClick={() => setNewRoomName(preset)}
-                    >
-                      {preset}
-                    </button>
-                  ))}
+                <QuickChips
+                  ariaLabel="樓層淨高快選"
+                  options={FLOOR_CLEAR_HEIGHT_CHIPS.map((c) => ({
+                    ...c,
+                    active: Math.abs(newRoomClearHeightM - c.value) < 0.001,
+                  }))}
+                  onSelect={setNewRoomClearHeightM}
+                />
+
+                <div className="field">
+                  <label>② 點選位置（可一次多選很多空間）</label>
+                  <div className="chips-row">
+                    {QUICK_ROOM_NAMES.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        className={`chip ${batchRoomNames.includes(preset) ? 'active' : ''}`}
+                        onClick={() => toggleBatchRoomPreset(preset)}
+                      >
+                        {batchRoomNames.includes(preset) ? '✓ ' : '＋'}
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
                 </div>
+
+                <div className="row-wrap" style={{ alignItems: 'end' }}>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label htmlFor="new-room-name">自訂其他空間名稱（選填）</label>
+                    <input
+                      id="new-room-name"
+                      className="input"
+                      type="text"
+                      placeholder="例如：神明廳、孝親房、工作陽台"
+                      value={newRoomName}
+                      onChange={(e) => setNewRoomName(e.target.value)}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    style={{ minHeight: 44 }}
+                    onClick={appendCustomBatchRoom}
+                  >
+                    ＋加入清單
+                  </button>
+                </div>
+
+                {batchRoomNames.length > 0 && (
+                  <div className="alert-info">
+                    <div className="muted" style={{ marginBottom: 6 }}>
+                      待新增清單（{newRoomFloor || '未指定樓層'}，共 {batchRoomNames.length} 個，點名稱可移除）：
+                    </div>
+                    <div className="chips-row">
+                      {batchRoomNames.map((name, idx) => (
+                        <button
+                          key={`${name}-${idx}`}
+                          type="button"
+                          className="chip active"
+                          onClick={() =>
+                            setBatchRoomNames((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                        >
+                          {name} ×
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <button type="submit" className="btn btn-primary btn-block">
-                  確認新增空間
+                  {batchRoomNames.length + (newRoomName.trim() ? 1 : 0) > 1
+                    ? `一次新增 ${batchRoomNames.length + (newRoomName.trim() ? 1 : 0)} 個空間`
+                    : '確認新增空間'}
                 </button>
               </form>
             )}
 
             {activeRoom ? (
               <>
-                <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
-                  <input
-                    className="input"
-                    style={{ flex: 1, minHeight: 42, fontWeight: 700 }}
-                    aria-label="目前空間名稱"
-                    value={activeRoom.name}
-                    onChange={(e) =>
-                      updateActiveRoom((prev) => ({ ...prev, name: e.target.value }))
-                    }
-                  />
-                  {project.rooms.length > 1 && (
+                <section className="card" aria-label="樓層與空間設定">
+                  <div className="field">
+                    <label>樓層與樓層淨高</label>
+                    <div className="chips-row">
+                      {FLOOR_LEVEL_PRESETS.map((fl) => (
+                        <button
+                          key={fl}
+                          type="button"
+                          className={`chip ${activeRoom.floorLevel === fl ? 'active' : ''}`}
+                          onClick={() =>
+                            updateActiveRoom((prev) => ({ ...prev, floorLevel: fl }))
+                          }
+                        >
+                          {fl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid-2" style={{ alignItems: 'end' }}>
+                    <div className="field">
+                      <label htmlFor={`room-floor-${activeRoom.id}`}>所屬樓層</label>
+                      <input
+                        id={`room-floor-${activeRoom.id}`}
+                        className="input"
+                        type="text"
+                        placeholder="例如：1F、2F、3F"
+                        value={activeRoom.floorLevel ?? ''}
+                        onChange={(e) =>
+                          updateActiveRoom((prev) => ({
+                            ...prev,
+                            floorLevel: e.target.value.trim() || undefined,
+                          }))
+                        }
+                      />
+                    </div>
+                    <LengthInput
+                      label="樓層淨高（樓板高）"
+                      meters={activeRoom.floorClearHeightM ?? 0}
+                      unit={project.defaultUnit}
+                      onChangeMeters={(val) =>
+                        updateActiveRoom((prev) => ({
+                          ...prev,
+                          floorClearHeightM: val > 0 ? val : undefined,
+                        }))
+                      }
+                    />
+                  </div>
+
+                  {activeRoom.floorClearHeightM &&
+                    activeRoom.floorClearHeightM > 0 &&
+                    activeRoom.walls.length > 0 && (
+                      <div className="row-wrap" style={{ justifyContent: 'flex-end' }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => {
+                            const nextH = activeRoom.floorClearHeightM!;
+                            updateActiveRoom((prev) => ({
+                              ...prev,
+                              walls: prev.walls.map((w) => ({ ...w, heightM: nextH })),
+                            }));
+                            onToast('已將樓層淨高套用到此空間全部牆面');
+                          }}
+                        >
+                          套用淨高到此空間全部牆面
+                        </button>
+                      </div>
+                    )}
+
+                  <div className="row-wrap" style={{ justifyContent: 'space-between', alignItems: 'end' }}>
+                    <div className="field" style={{ flex: 1 }}>
+                      <label htmlFor={`room-name-${activeRoom.id}`}>空間名稱</label>
+                      <input
+                        id={`room-name-${activeRoom.id}`}
+                        className="input"
+                        style={{ minHeight: 42, fontWeight: 700 }}
+                        aria-label="目前空間名稱"
+                        value={activeRoom.name}
+                        onChange={(e) =>
+                          updateActiveRoom((prev) => ({ ...prev, name: e.target.value }))
+                        }
+                      />
+                    </div>
                     <button
                       type="button"
-                      className="btn btn-danger btn-sm"
-                      onClick={() => setDeleteRoomTarget(activeRoom)}
+                      className="btn btn-outline btn-sm"
+                      style={{ minHeight: 42 }}
+                      onClick={() => {
+                        if (!showCopyPanel) {
+                          const curFl = activeRoom.floorLevel?.trim();
+                          setCopyScope(curFl ? 'floor' : 'room');
+                          setCopyTargetFloors(
+                            FLOOR_LEVEL_PRESETS.filter(
+                              (fl) => fl !== curFl && (fl === '2F' || fl === '3F'),
+                            ),
+                          );
+                          setCopyOverrideHeightM(0);
+                        }
+                        setShowCopyPanel((v) => !v);
+                      }}
                     >
-                      刪此空間
+                      📋 複製到其他樓層
                     </button>
+                    {project.rooms.length > 1 && (
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        style={{ minHeight: 42 }}
+                        onClick={() => setDeleteRoomTarget(activeRoom)}
+                      >
+                        刪此空間
+                      </button>
+                    )}
+                  </div>
+
+                  {showCopyPanel && (
+                    <div
+                      className="card"
+                      style={{
+                        background: 'var(--surface-alt)',
+                        borderStyle: 'dashed',
+                        borderWidth: 1,
+                      }}
+                    >
+                      <div className="card-title-row">
+                        <h3>📋 複製尺寸、洞口與全部工項到其他樓層</h3>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => setShowCopyPanel(false)}
+                        >
+                          關閉
+                        </button>
+                      </div>
+
+                      <div className="field">
+                        <label>① 複製範圍</label>
+                        <QuickChips
+                          ariaLabel="複製範圍"
+                          options={[
+                            {
+                              label: activeRoom.floorLevel
+                                ? `整層複製（${activeRoom.floorLevel} 全部 ${project.rooms.filter((r) => (r.floorLevel?.trim() ?? '') === activeRoom.floorLevel?.trim()).length} 個空間）`
+                                : '整層複製（請先在上方指定樓層）',
+                              value: 'floor' as const,
+                              active: copyScope === 'floor',
+                            },
+                            {
+                              label: `僅複製目前空間（${activeRoom.name}）`,
+                              value: 'room' as const,
+                              active: copyScope === 'room',
+                            },
+                          ]}
+                          onSelect={(val) => {
+                            if (val === 'floor' && !activeRoom.floorLevel) {
+                              onToast('請先在上方為此空間設定所屬樓層（例如 1F）');
+                              return;
+                            }
+                            setCopyScope(val);
+                          }}
+                        />
+                      </div>
+
+                      <div className="field">
+                        <label>② 選擇目標樓層（可同時多選，例如 2F＋3F）</label>
+                        <div className="chips-row">
+                          {FLOOR_LEVEL_PRESETS.map((fl) => (
+                            <button
+                              key={fl}
+                              type="button"
+                              className={`chip ${copyTargetFloors.includes(fl) ? 'active' : ''}`}
+                              onClick={() => toggleCopyTargetFloor(fl)}
+                            >
+                              {copyTargetFloors.includes(fl) ? '✓ ' : ''}
+                              {fl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <LengthInput
+                        label="目標樓層淨高（選填：填 0 代表沿用原牆高與淨高）"
+                        meters={copyOverrideHeightM}
+                        unit={project.defaultUnit}
+                        onChangeMeters={setCopyOverrideHeightM}
+                      />
+
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-block"
+                        onClick={handleExecuteCopy}
+                      >
+                        確認複製到 {copyTargetFloors.join('、') || '（請先選目標樓層）'}
+                      </button>
+                    </div>
                   )}
-                </div>
+                </section>
 
                 <RoomEditorSection
                   key={activeRoom.id}

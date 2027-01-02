@@ -72,7 +72,7 @@ export function RoomEditorSection({
   );
   const [rectLenM, setRectLenM] = useState(2.4);
   const [rectWidM, setRectWidM] = useState(1.8);
-  const [rectHeightM, setRectHeightM] = useState(2.6);
+  const [rectHeightM, setRectHeightM] = useState(room.floorClearHeightM || 2.6);
   const [rectIncludeFloor, setRectIncludeFloor] = useState(true);
   const [confirmOverwriteRect, setConfirmOverwriteRect] = useState(false);
 
@@ -117,7 +117,7 @@ export function RoomEditorSection({
 
   const addWall = () => {
     const idx = room.walls.length + 1;
-    const defaultH = room.walls[room.walls.length - 1]?.heightM || 2.6;
+    const defaultH = room.walls[room.walls.length - 1]?.heightM || room.floorClearHeightM || 2.6;
     const nextWall: WallSurface = {
       id: generateId('wall'),
       name: `牆面 ${idx}`,
