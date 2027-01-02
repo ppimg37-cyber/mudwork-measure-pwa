@@ -354,41 +354,61 @@ export function WorkItemParamsForm({
         const p = params;
         const update = (patch: Partial<PlasterParams>) => onChange({ ...p, ...patch });
         const includeWall = p.surfaceTarget === 'wall' || p.surfaceTarget === 'both';
+        const includeFloor = p.surfaceTarget === 'floor' || p.surfaceTarget === 'both';
         const isBoth = p.surfaceTarget === 'both';
+
+        const toggleSurface = (nextWall: boolean, nextFloor: boolean) => {
+          if (!nextWall && !nextFloor) return;
+          if (nextWall && nextFloor) {
+            update({
+              surfaceTarget: 'both',
+              thicknessCm:
+                p.surfaceTarget === 'wall'
+                  ? p.thicknessCm
+                  : globalPresets.plaster.wallThicknessCm,
+              floorThicknessCm:
+                p.surfaceTarget === 'floor'
+                  ? p.thicknessCm
+                  : (p.floorThicknessCm ?? globalPresets.plaster.floorThicknessCm),
+            });
+          } else if (nextWall) {
+            update({
+              surfaceTarget: 'wall',
+              thicknessCm:
+                p.surfaceTarget === 'both'
+                  ? p.thicknessCm
+                  : globalPresets.plaster.wallThicknessCm,
+            });
+          } else {
+            update({
+              surfaceTarget: 'floor',
+              thicknessCm: p.floorThicknessCm ?? globalPresets.plaster.floorThicknessCm,
+            });
+          }
+        };
+
         return (
           <>
             <div className="field">
-              <label>施作面</label>
-              <QuickChips
-                options={[
-                  { label: '牆面打底', value: 'wall' as const, active: p.surfaceTarget === 'wall' },
-                  { label: '地坪打底', value: 'floor' as const, active: p.surfaceTarget === 'floor' },
-                  { label: '牆面＋地坪打底', value: 'both' as const, active: p.surfaceTarget === 'both' },
-                ]}
-                onSelect={(target) => {
-                  if (target === 'both') {
-                    update({
-                      surfaceTarget: 'both',
-                      thicknessCm:
-                        p.surfaceTarget === 'wall'
-                          ? p.thicknessCm
-                          : globalPresets.plaster.wallThicknessCm,
-                      floorThicknessCm:
-                        p.surfaceTarget === 'floor'
-                          ? p.thicknessCm
-                          : (p.floorThicknessCm ?? globalPresets.plaster.floorThicknessCm),
-                    });
-                  } else {
-                    update({
-                      surfaceTarget: target,
-                      thicknessCm:
-                        target === 'wall'
-                          ? globalPresets.plaster.wallThicknessCm
-                          : (p.floorThicknessCm ?? globalPresets.plaster.floorThicknessCm),
-                    });
-                  }
-                }}
-              />
+              <label>勾選施作部位（可單選或複選）</label>
+              <div className="grid-2">
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={includeWall}
+                    onChange={(e) => toggleSurface(e.target.checked, includeFloor)}
+                  />
+                  <span>牆面打底</span>
+                </label>
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={includeFloor}
+                    onChange={(e) => toggleSurface(includeWall, e.target.checked)}
+                  />
+                  <span>地坪打底</span>
+                </label>
+              </div>
             </div>
             {includeWall && (
               <>
