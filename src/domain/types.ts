@@ -582,6 +582,7 @@ export interface MaterialSourceBreakdown {
   workItemTitle: string;
   rawQty: number;
   unit: string;
+  formulaNote?: string;
 }
 
 export interface AggregatedMaterial {

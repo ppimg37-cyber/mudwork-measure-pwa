@@ -74,6 +74,59 @@ export function formatLineMaterialSummary(project: Project, summary: ProjectSumm
   return lines.join('\n');
 }
 
+export function formatLinePerRoomWithFormulas(
+  project: Project,
+  summary: ProjectSummary,
+  onlyRoomId?: string,
+): string {
+  const targetRooms = onlyRoomId
+    ? summary.roomResults.filter((r) => r.roomId === onlyRoomId)
+    : summary.roomResults;
+
+  const lines: string[] = [
+    `【各空間叫料與計算式】${project.name}`,
+    `日期：${project.siteDate}`,
+  ];
+  if (project.note.trim()) {
+    lines.push(`備註：${project.note.trim()}`);
+  }
+
+  for (const roomRes of targetRooms) {
+    const room = project.rooms.find((r) => r.id === roomRes.roomId);
+    const floorPrefix = room?.floorLevel?.trim() ? `${room.floorLevel.trim()} ` : '';
+    const displayRoomName =
+      floorPrefix && !roomRes.roomName.startsWith(floorPrefix.trim())
+        ? `${floorPrefix}${roomRes.roomName}`
+        : roomRes.roomName;
+    const roomMats = aggregateRoomMaterials(roomRes);
+
+    lines.push('');
+    lines.push(SEP_LINE);
+    lines.push(`■ ${displayRoomName}`);
+    lines.push(
+      `牆面 ${formatNumber(roomRes.wallNetSqm, 2)} m² (${formatNumber(roomRes.wallNetPing, 2)} 坪) ｜ 地坪 ${formatNumber(roomRes.floorNetSqm, 2)} m² (${formatNumber(roomRes.floorNetPing, 2)} 坪)`,
+    );
+
+    if (roomMats.length === 0) {
+      lines.push('（尚無已啟用工項）');
+    } else {
+      for (const mat of roomMats) {
+        lines.push(formatAggLine(mat));
+        for (const s of mat.sources) {
+          if (s.formulaNote) {
+            lines.push(`  算式：${s.formulaNote}`);
+          }
+        }
+      }
+    }
+  }
+
+  lines.push('');
+  lines.push(SEP_LINE);
+  lines.push('※ 單空間進位僅供參考，全案採購請以合併進位總表為準');
+  return lines.join('\n');
+}
+
 export function formatLineDetailedReport(project: Project, summary: ProjectSummary): string {
   const lines: string[] = [
     `【泥作丈量明細】${project.name}`,

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { aggregateRoomMaterials, summarizeProject } from '../../domain/aggregator';
-import { formatLineMaterialSummary } from '../../domain/exporters';
+import { formatLineMaterialSummary, formatLinePerRoomWithFormulas } from '../../domain/exporters';
 import { formatNumber } from '../../domain/geometry';
 import type { Project } from '../../domain/types';
 import { copyToClipboard } from '../utils/clipboard';
@@ -27,6 +27,18 @@ export function SummaryTab({ project, onToast }: SummaryTabProps) {
     const text = formatLineMaterialSummary(project, summary);
     const ok = await copyToClipboard(text);
     onToast(ok ? '已複製全案場 LINE 叫料總表' : '複製失敗');
+  };
+
+  const handleCopyPerRoom = async (roomId?: string, roomLabel?: string) => {
+    const text = formatLinePerRoomWithFormulas(project, summary, roomId);
+    const ok = await copyToClipboard(text);
+    onToast(
+      ok
+        ? roomLabel
+          ? `已複製「${roomLabel}」叫料與計算式`
+          : '已複製各空間叫料與計算式'
+        : '複製失敗',
+    );
   };
 
   const hasAnyConflict = summary.aggregatedMaterials.some((m) => m.hasBoxConflict);
@@ -116,7 +128,16 @@ export function SummaryTab({ project, onToast }: SummaryTabProps) {
 
       {/* Per-room area & material overview */}
       <section className="card">
-        <h2>各空間叫料與面積總覽</h2>
+        <div className="card-title-row">
+          <h2>各空間叫料與面積總覽</h2>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => void handleCopyPerRoom()}
+          >
+            一鍵複製全部（含計算式）
+          </button>
+        </div>
         {summary.roomResults.map((r) => {
           const room = project.rooms.find((rm) => rm.id === r.roomId);
           const floorPrefix = room?.floorLevel?.trim() ? `${room.floorLevel.trim()} ` : '';
@@ -133,24 +154,47 @@ export function SummaryTab({ project, onToast }: SummaryTabProps) {
                 borderBottom: '1px solid var(--border)',
               }}
             >
-              <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
-                <strong>{displayName}</strong>
-                <span className="muted">
-                  牆面 {formatNumber(r.wallNetSqm, 2)} m² ({formatNumber(r.wallNetPing, 2)} 坪) ｜
-                  地坪 {formatNumber(r.floorNetSqm, 2)} m² ({formatNumber(r.floorNetPing, 2)} 坪)
-                </span>
+              <div className="row-wrap" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <strong>{displayName}</strong>
+                  <div className="muted" style={{ fontSize: 13 }}>
+                    牆面 {formatNumber(r.wallNetSqm, 2)} m² ({formatNumber(r.wallNetPing, 2)} 坪) ｜
+                    地坪 {formatNumber(r.floorNetSqm, 2)} m² ({formatNumber(r.floorNetPing, 2)} 坪)
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => void handleCopyPerRoom(r.roomId, displayName)}
+                >
+                  複製此空間
+                </button>
               </div>
               {roomMats.length > 0 && (
-                <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 14 }}>
+                <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 14 }}>
                   {roomMats.map((m) => {
                     const q =
                       m.unit === 'm³' || m.unit === 'm'
                         ? formatNumber(m.orderQty, 1)
                         : formatNumber(m.orderQty, 0);
                     return (
-                      <li key={m.key}>
-                        <strong>{m.name}</strong>：{q} {m.unit}
-                        {m.secondaryText ? `（${m.secondaryText.replace(/^實際\s*/, '實算 ')}）` : ''}
+                      <li key={m.key} style={{ marginBottom: 6 }}>
+                        <div>
+                          <strong>{m.name}</strong>：{q} {m.unit}
+                          {m.secondaryText ? `（${m.secondaryText.replace(/^實際\s*/, '實算 ')}）` : ''}
+                        </div>
+                        {m.sources.map(
+                          (s, idx) =>
+                            s.formulaNote && (
+                              <div
+                                key={`${m.key}-src-${idx}`}
+                                className="muted"
+                                style={{ fontSize: 12, marginTop: 2 }}
+                              >
+                                算式：{s.formulaNote}
+                              </div>
+                            ),
+                        )}
                       </li>
                     );
                   })}

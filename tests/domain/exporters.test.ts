@@ -3,6 +3,7 @@ import { summarizeProject } from '../../src/domain/aggregator';
 import {
   formatLineDetailedReport,
   formatLineMaterialSummary,
+  formatLinePerRoomWithFormulas,
   formatProjectCsv,
   parseBackupJson,
   serializeBackup,
@@ -79,6 +80,11 @@ describe('LINE, CSV, and JSON exporters', () => {
     expect(brief).not.toContain('（（');
     expect(brief).not.toContain('））');
     expect(brief).toContain('合併進位');
+
+    const perRoomFormulas = formatLinePerRoomWithFormulas(project, summary);
+    expect(perRoomFormulas).toContain('【各空間叫料與計算式】大安區林宅 3F');
+    expect(perRoomFormulas).toContain('■ 主浴');
+    expect(perRoomFormulas).toContain('算式：');
 
     const detailed = formatLineDetailedReport(project, summary);
     expect(detailed).toContain('【泥作丈量明細】大安區林宅 3F');

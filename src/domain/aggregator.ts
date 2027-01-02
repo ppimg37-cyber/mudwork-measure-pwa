@@ -60,6 +60,7 @@ export function summarizeProject(project: Project): ProjectSummary {
           workItemTitle: res.title,
           rawQty: line.rawQty,
           unit: line.unit,
+          formulaNote: line.formulaNote,
         };
 
         if (line.tileMeta) {
@@ -232,6 +233,7 @@ export function aggregateRoomMaterials(roomRes: RoomCalcResult): AggregatedMater
         workItemTitle: res.title,
         rawQty: line.rawQty,
         unit: line.unit,
+        formulaNote: line.formulaNote,
       };
       if (line.tileMeta) {
         const list = tileGroups.get(line.aggregationKey) ?? [];
