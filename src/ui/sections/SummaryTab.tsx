@@ -170,40 +170,73 @@ export function SummaryTab({ project, onToast }: SummaryTabProps) {
                   複製此空間
                 </button>
               </div>
-              <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-                {r.wallFormulaText && <div>牆面算式：{r.wallFormulaText}</div>}
-                {r.floorFormulaText && <div>地坪算式：{r.floorFormulaText}</div>}
-                {r.beamFormulaText && <div>樑面算式：{r.beamFormulaText}</div>}
+              <div
+                className="formula-box"
+                style={{ marginTop: 8, fontSize: 12, lineHeight: 1.65 }}
+              >
+                <strong style={{ display: 'block', marginBottom: 4 }}>【面積／長度計算式】</strong>
+                {r.wallFormulaText && <div>・全牆淨面積：{r.wallFormulaText}</div>}
+                {r.floorFormulaText && <div>・地坪面積：{r.floorFormulaText}</div>}
+                {r.beamFormulaText && <div>・樑面面積：{r.beamFormulaText}</div>}
+                {r.itemResults.map((item) => {
+                  const parts = item.formulaText
+                    .split(/[；→]/)
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+                  if (parts.length === 0) return null;
+                  return (
+                    <div key={item.workItemId} style={{ marginTop: 4 }}>
+                      <strong>・{item.title}</strong>
+                      {parts.map((pt, idx) => (
+                        <div key={`${item.workItemId}-fp-${idx}`} style={{ paddingLeft: 12 }}>
+                          - {pt}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })}
               </div>
               {roomMats.length > 0 && (
-                <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 14 }}>
-                  {roomMats.map((m) => {
-                    const q =
-                      m.unit === 'm³' || m.unit === 'm'
-                        ? formatNumber(m.orderQty, 1)
-                        : formatNumber(m.orderQty, 0);
-                    return (
-                      <li key={m.key} style={{ marginBottom: 6 }}>
-                        <div>
-                          <strong>{m.name}</strong>：{q} {m.unit}
-                          {m.secondaryText ? `（${m.secondaryText.replace(/^實際\s*/, '實算 ')}）` : ''}
-                        </div>
-                        {m.sources.map(
-                          (s, idx) =>
-                            s.formulaNote && (
-                              <div
-                                key={`${m.key}-src-${idx}`}
-                                className="muted"
-                                style={{ fontSize: 12, marginTop: 2 }}
-                              >
-                                算式：{s.formulaNote}
-                              </div>
-                            ),
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
+                <div style={{ marginTop: 10 }}>
+                  <strong style={{ fontSize: 13 }}>【材料叫料與算式】</strong>
+                  <ul
+                    style={{
+                      margin: '6px 0 0',
+                      paddingLeft: 18,
+                      fontSize: 14,
+                      lineHeight: 1.6,
+                    }}
+                  >
+                    {roomMats.map((m) => {
+                      const q =
+                        m.unit === 'm³' || m.unit === 'm'
+                          ? formatNumber(m.orderQty, 1)
+                          : formatNumber(m.orderQty, 0);
+                      return (
+                        <li key={m.key} style={{ marginBottom: 8 }}>
+                          <div>
+                            <strong>{m.name}</strong>：{q} {m.unit}
+                            {m.secondaryText
+                              ? `（${m.secondaryText.replace(/^實際\s*/, '實算 ')}）`
+                              : ''}
+                          </div>
+                          {m.sources.map(
+                            (s, idx) =>
+                              s.formulaNote && (
+                                <div
+                                  key={`${m.key}-src-${idx}`}
+                                  className="muted"
+                                  style={{ fontSize: 12, marginTop: 2, paddingLeft: 6 }}
+                                >
+                                  └ {s.formulaNote}
+                                </div>
+                              ),
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
               )}
             </div>
           );

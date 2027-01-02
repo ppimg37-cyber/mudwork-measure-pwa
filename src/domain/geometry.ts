@@ -100,6 +100,8 @@ export interface OpeningFrameWaterproofGeometryResult {
   openingCount: number;
   /** Total 4-edge perimeter length of all selected openings in meters (崁縫長度) */
   totalPerimeterM: number;
+  /** Detailed perimeter formula text (e.g. 衛浴窗 2×(60+90)×3 = 9 m) */
+  perimeterFormulaText: string;
   netAreaSqm: number;
   netPing: number;
   formulaText: string;
@@ -123,6 +125,22 @@ export function computeWallTotalLengthM(
 ): number {
   const { selected } = selectWalls(walls, selectedWallIds);
   return selected.reduce((sum, w) => sum + safePositive(w.lengthM), 0);
+}
+
+export function computeWallTotalLengthFormula(
+  walls: WallSurface[],
+  selectedWallIds: string[] | 'all',
+  unit: Unit,
+): string {
+  const { selected } = selectWalls(walls, selectedWallIds);
+  const unitLabel = unit === 'cm' ? 'cm' : 'm';
+  const totalM = selected.reduce((sum, w) => sum + safePositive(w.lengthM), 0);
+  const parts = selected
+    .map((w) => safePositive(w.lengthM))
+    .filter((l) => l > 0)
+    .map((l) => formatLength(l, unit));
+  if (parts.length === 0) return '0 m';
+  return `[${unitLabel}](${parts.join(' + ')}) = ${formatNumber(totalM, 2)} m`;
 }
 
 export function safePositive(n: number): number {
@@ -512,6 +530,7 @@ export function computeOpeningFrameWaterproofGeometry(
   let totalPerimeterM = 0;
   let netAreaSqm = 0;
   const parts: string[] = [];
+  const perimParts: string[] = [];
   const unitLabel = unit === 'cm' ? 'cm' : 'm';
 
   for (const o of openings) {
@@ -528,12 +547,19 @@ export function computeOpeningFrameWaterproofGeometry(
     netAreaSqm += area;
     openingCount += count;
     const countLabel = count > 1 ? `×${formatNumber(count, 0)}` : '';
+    perimParts.push(
+      `${o.name} 2×(${formatLength(w, unit)}+${formatLength(h, unit)})${countLabel}`,
+    );
     parts.push(
       `${o.name}(周長${formatNumber(perim, 2)}m × 寬${formatLength(bandM, unit)}${unitLabel}${countLabel})`,
     );
   }
 
   const netPing = toPing(netAreaSqm);
+  const perimeterFormulaText =
+    perimParts.length > 0
+      ? `[${unitLabel}](${perimParts.join(' + ')}) = ${formatNumber(totalPerimeterM, 2)} m`
+      : '';
   const formulaText =
     parts.length > 0
       ? `窗框四周防水(${parts.join(' + ')}) = ${formatNumber(netAreaSqm, 2)} m² (${formatNumber(netPing, 2)} 坪)`
@@ -542,6 +568,7 @@ export function computeOpeningFrameWaterproofGeometry(
   return {
     openingCount,
     totalPerimeterM,
+    perimeterFormulaText,
     netAreaSqm,
     netPing,
     formulaText,

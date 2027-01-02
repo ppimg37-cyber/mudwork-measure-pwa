@@ -173,7 +173,7 @@ export function calculateWallFinish(
     const beamHint = beamAreaSqm > 0 ? '＋含樑' : '';
     stepTags.push(`粉刷打底(${formatNumber(thickCm, 1)}cm${beamHint})`);
     formulaParts.push(
-      `打底(${heightHint}${beamHint}) ${formatNumber(plasterAreaSqm, 2)} m² × ${formatNumber(thickCm, 1)}cm → ${formatNumber(volumeM3, 3)} m³`,
+      `打底(${heightHint}${beamHint})：${plasterGeom.formulaText}${beamAreaSqm > 0 ? ` ＋ 樑 ${formatNumber(beamAreaSqm, 2)} m²` : ''} → ${formatNumber(plasterAreaSqm, 2)} m² × ${formatNumber(thickCm, 1)}cm × (1+${formatNumber(waste * 100, 1)}%) = ${formatNumber(volumeM3, 3)} m³`,
     );
 
     if (p.plasterMortarMode === 'bagged') {
@@ -210,7 +210,7 @@ export function calculateWallFinish(
           displayQty: roundByStrategy(rawCement, 'ceil_int'),
           unit: '包',
           rounding: 'ceil_int',
-          formulaNote: `牆面打底(${heightHint}${beamHint}) ${formatNumber(volumeM3, 3)} m³ (${p.plasterMixRatio}) × ${ratio.cementBags} 包/m³`,
+          formulaNote: `牆面打底(${heightHint}${beamHint}) ${formatNumber(plasterAreaSqm, 2)} m² × ${formatNumber(thickCm, 1)}cm × (1+${formatNumber(waste * 100, 1)}%) = ${formatNumber(volumeM3, 3)} m³ (${p.plasterMixRatio}) × ${ratio.cementBags} 包/m³`,
         },
         {
           aggregationKey: '水泥砂漿|沙子|散裝|m³',
@@ -221,7 +221,7 @@ export function calculateWallFinish(
           displayQty: roundByStrategy(rawSand, 'ceil_0_1'),
           unit: 'm³',
           rounding: 'ceil_0_1',
-          formulaNote: `牆面打底(${heightHint}${beamHint}) ${formatNumber(volumeM3, 3)} m³ × ${ratio.sandM3}（約 ${approxSandBags} 袋）`,
+          formulaNote: `牆面打底(${heightHint}${beamHint}) ${formatNumber(plasterAreaSqm, 2)} m² × ${formatNumber(thickCm, 1)}cm × (1+${formatNumber(waste * 100, 1)}%) = ${formatNumber(volumeM3, 3)} m³ × ${ratio.sandM3}（約 ${approxSandBags} 袋）`,
         },
       );
     }
@@ -235,33 +235,48 @@ export function calculateWallFinish(
         : safePositive(p.tileHeightM)
       : 0;
 
-  const rcPaintAreaSqm = (() => {
-    if (!hasRc || !paintGeom) return 0;
-    if (!hasDrywall) return paintAreaSqm;
-    const rcPaintGeom = computeWallBandGeometry(
-      room.walls,
-      room.openings,
-      rcWallIds,
-      paintBandBottom,
-      finishTop,
-      unit,
-    );
-    return rcPaintGeom.netAreaSqm + beamAreaSqm;
-  })();
+  const rcPaintGeom =
+    hasRc && paintGeom && hasDrywall
+      ? computeWallBandGeometry(
+          room.walls,
+          room.openings,
+          rcWallIds,
+          paintBandBottom,
+          finishTop,
+          unit,
+        )
+      : null;
 
-  const drywallPaintAreaSqm = (() => {
-    if (!hasDrywall || !paintGeom) return 0;
-    if (!hasRc) return wallPaintAreaSqm;
-    const dryPaintGeom = computeWallBandGeometry(
-      room.walls,
-      room.openings,
-      drywallWallIds,
-      paintBandBottom,
-      finishTop,
-      unit,
-    );
-    return dryPaintGeom.netAreaSqm;
-  })();
+  const dryPaintGeom =
+    hasDrywall && paintGeom && hasRc
+      ? computeWallBandGeometry(
+          room.walls,
+          room.openings,
+          drywallWallIds,
+          paintBandBottom,
+          finishTop,
+          unit,
+        )
+      : null;
+
+  const rcPaintAreaSqm = !hasRc || !paintGeom
+    ? 0
+    : rcPaintGeom
+      ? rcPaintGeom.netAreaSqm + beamAreaSqm
+      : paintAreaSqm;
+
+  const drywallPaintAreaSqm = !hasDrywall || !paintGeom
+    ? 0
+    : dryPaintGeom
+      ? dryPaintGeom.netAreaSqm
+      : wallPaintAreaSqm;
+
+  if (rcPaintGeom) {
+    formulaParts.push(`RC油漆區：${rcPaintGeom.formulaText}`);
+  }
+  if (dryPaintGeom) {
+    formulaParts.push(`輕隔間油漆區：${dryPaintGeom.formulaText}`);
+  }
 
   if (hasRc && p.includeSkimCoat && paintGeom && rcPaintAreaSqm > 0) {
     const skimThickCm = safePositive(p.skimCoatThicknessCm);
@@ -307,7 +322,7 @@ export function calculateWallFinish(
           displayQty: roundByStrategy(rawCement, 'ceil_int'),
           unit: '包',
           rounding: 'ceil_int',
-          formulaNote: `RC牆面粉光 ${formatNumber(skimVol, 3)} m³ (1:2) × ${ratio.cementBags} 包/m³`,
+          formulaNote: `RC牆面粉光 ${formatNumber(rcPaintAreaSqm, 2)} m² × ${formatNumber(skimThickCm, 2)}cm × (1+${formatNumber(waste * 100, 1)}%) = ${formatNumber(skimVol, 3)} m³ (1:2) × ${ratio.cementBags} 包/m³`,
         },
         {
           aggregationKey: '水泥砂漿|沙子|散裝|m³',
@@ -318,7 +333,7 @@ export function calculateWallFinish(
           displayQty: roundByStrategy(rawSand, 'ceil_0_1'),
           unit: 'm³',
           rounding: 'ceil_0_1',
-          formulaNote: `RC牆面粉光 ${formatNumber(skimVol, 3)} m³ × ${ratio.sandM3}（約 ${approxSandBags} 袋）`,
+          formulaNote: `RC牆面粉光 ${formatNumber(rcPaintAreaSqm, 2)} m² × ${formatNumber(skimThickCm, 2)}cm × (1+${formatNumber(waste * 100, 1)}%) = ${formatNumber(skimVol, 3)} m³ × ${ratio.sandM3}（約 ${approxSandBags} 袋）`,
         },
       );
     }

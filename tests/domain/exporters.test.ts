@@ -84,9 +84,11 @@ describe('LINE, CSV, and JSON exporters', () => {
     const perRoomFormulas = formatLinePerRoomWithFormulas(project, summary);
     expect(perRoomFormulas).toContain('【各空間叫料與計算式】大安區林宅 3F');
     expect(perRoomFormulas).toContain('■ 主浴');
-    expect(perRoomFormulas).toContain('牆面算式：');
-    expect(perRoomFormulas).toContain('地坪算式：');
-    expect(perRoomFormulas).toContain('算式：');
+    expect(perRoomFormulas).toContain('【面積／長度計算式】');
+    expect(perRoomFormulas).toContain('全牆淨面積：');
+    expect(perRoomFormulas).toContain('地坪面積：');
+    expect(perRoomFormulas).toContain('【材料叫料與算式】');
+    expect(perRoomFormulas).toContain('└ ');
 
     const detailed = formatLineDetailedReport(project, summary);
     expect(detailed).toContain('【泥作丈量明細】大安區林宅 3F');

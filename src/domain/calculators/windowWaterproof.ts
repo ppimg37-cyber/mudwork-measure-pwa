@@ -1,5 +1,6 @@
 import {
   computeOpeningFrameWaterproofGeometry,
+  computeWallTotalLengthFormula,
   computeWallTotalLengthM,
   formatNumber,
   safeNonNegative,
@@ -46,7 +47,9 @@ export function calculateWindowWaterproof(
       displayQty: roundByStrategy(frameGeom.totalPerimeterM, 'ceil_0_1'),
       unit: 'm',
       rounding: 'ceil_0_1',
-      formulaNote: `共 ${frameGeom.openingCount} 樘窗／開孔，4邊總長合計 ${formatNumber(frameGeom.totalPerimeterM, 2)} m`,
+      formulaNote: frameGeom.perimeterFormulaText
+        ? `共 ${frameGeom.openingCount} 樘：${frameGeom.perimeterFormulaText}`
+        : `共 ${frameGeom.openingCount} 樘窗／開孔，4邊總長合計 ${formatNumber(frameGeom.totalPerimeterM, 2)} m`,
     },
     {
       aggregationKey: `防水材|${matName}|桶`,
@@ -63,6 +66,7 @@ export function calculateWindowWaterproof(
 
   if (p.includeCornerTape) {
     const wallBaseTotalM = computeWallTotalLengthM(room.walls, p.selectedWallIds);
+    const wallBaseFormula = computeWallTotalLengthFormula(room.walls, p.selectedWallIds, unit);
     const tapeRollM = safePositive(p.tapeRollM) || 50;
     const tapeWaste = safeNonNegative(p.tapeWasteRate);
     const tapeNeedM = wallBaseTotalM * (1 + tapeWaste);
@@ -76,7 +80,7 @@ export function calculateWindowWaterproof(
       displayQty: roundByStrategy(rawRolls, 'ceil_int'),
       unit: '捲',
       rounding: 'ceil_int',
-      formulaNote: `牆底總長 ${formatNumber(wallBaseTotalM, 2)} m × (1 + ${formatNumber(tapeWaste * 100, 1)}%) = ${formatNumber(tapeNeedM, 2)} m（不扣門）÷ ${formatNumber(tapeRollM, 0)} m/捲`,
+      formulaNote: `牆底總長 ${wallBaseFormula} × (1 + ${formatNumber(tapeWaste * 100, 1)}%) = ${formatNumber(tapeNeedM, 2)} m（不扣門）÷ ${formatNumber(tapeRollM, 0)} m/捲`,
     });
   }
 
@@ -85,7 +89,7 @@ export function calculateWindowWaterproof(
   const autoTitle = `窗框防水（崁縫 ${formatNumber(frameGeom.totalPerimeterM, 2)}m・${wpShort}×${coats}道${tapeTag}）`;
   const formulaText =
     frameGeom.openingCount > 0
-      ? `崁縫總長 ${formatNumber(frameGeom.totalPerimeterM, 2)} m；${frameGeom.formulaText} × ${coats} 道 = ${formatNumber(frameGeom.netAreaSqm * coats, 2)} m²`
+      ? `崁縫總長：${frameGeom.perimeterFormulaText}；${frameGeom.formulaText} × ${coats} 道 = ${formatNumber(frameGeom.netAreaSqm * coats, 2)} m²`
       : '尚未勾選需防水窗戶（請於上方牆面洞口扣減勾選）';
 
   return {

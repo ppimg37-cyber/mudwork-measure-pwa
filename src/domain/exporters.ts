@@ -106,16 +106,30 @@ export function formatLinePerRoomWithFormulas(
     lines.push(
       `牆面 ${formatNumber(roomRes.wallNetSqm, 2)} m² (${formatNumber(roomRes.wallNetPing, 2)} 坪) ｜ 地坪 ${formatNumber(roomRes.floorNetSqm, 2)} m² (${formatNumber(roomRes.floorNetPing, 2)} 坪)`,
     );
+
+    lines.push('');
+    lines.push('【面積／長度計算式】');
     if (roomRes.wallFormulaText) {
-      lines.push(`牆面算式：${roomRes.wallFormulaText}`);
+      lines.push(`・全牆淨面積：${roomRes.wallFormulaText}`);
     }
     if (roomRes.floorFormulaText) {
-      lines.push(`地坪算式：${roomRes.floorFormulaText}`);
+      lines.push(`・地坪面積：${roomRes.floorFormulaText}`);
     }
     if (roomRes.beamFormulaText) {
-      lines.push(`樑面算式：${roomRes.beamFormulaText}`);
+      lines.push(`・樑面面積：${roomRes.beamFormulaText}`);
+    }
+    for (const item of roomRes.itemResults) {
+      const parts = splitFormulaLines(item.formulaText);
+      if (parts.length > 0) {
+        lines.push(`・${item.title}：`);
+        for (const pt of parts) {
+          lines.push(`  - ${pt}`);
+        }
+      }
     }
 
+    lines.push('');
+    lines.push('【材料叫料與算式】');
     if (roomMats.length === 0) {
       lines.push('（尚無已啟用工項）');
     } else {
@@ -123,7 +137,7 @@ export function formatLinePerRoomWithFormulas(
         lines.push(formatAggLine(mat));
         for (const s of mat.sources) {
           if (s.formulaNote) {
-            lines.push(`  算式：${s.formulaNote}`);
+            lines.push(`  └ ${s.formulaNote}`);
           }
         }
       }

@@ -1,5 +1,6 @@
 import {
   computeFloorGeometry,
+  computeWallTotalLengthFormula,
   computeWallTotalLengthM,
   computeWaterproofWallRiseGeometry,
   formatLength,
@@ -87,6 +88,7 @@ export function calculateFloorTileSystem(
 
     if (p.includeCornerTape) {
       const wallBaseTotalM = computeWallTotalLengthM(room.walls, p.selectedWallIds);
+      const wallBaseFormula = computeWallTotalLengthFormula(room.walls, p.selectedWallIds, unit);
       const tapeRollM = safePositive(p.tapeRollM) || 50;
       const tapeWaste = safeNonNegative(p.tapeWasteRate);
       const tapeNeedM = wallBaseTotalM * (1 + tapeWaste);
@@ -100,7 +102,7 @@ export function calculateFloorTileSystem(
         displayQty: roundByStrategy(rawRolls, 'ceil_int'),
         unit: '捲',
         rounding: 'ceil_int',
-        formulaNote: `牆底總長 ${formatNumber(wallBaseTotalM, 2)} m × (1 + ${formatNumber(tapeWaste * 100, 1)}%) = ${formatNumber(tapeNeedM, 2)} m（不扣門）÷ ${formatNumber(tapeRollM, 0)} m/捲`,
+        formulaNote: `牆底總長 ${wallBaseFormula} × (1 + ${formatNumber(tapeWaste * 100, 1)}%) = ${formatNumber(tapeNeedM, 2)} m（不扣門）÷ ${formatNumber(tapeRollM, 0)} m/捲`,
       });
     }
   }
@@ -153,7 +155,7 @@ export function calculateFloorTileSystem(
           displayQty: roundByStrategy(rawCement, 'ceil_int'),
           unit: '包',
           rounding: 'ceil_int',
-          formulaNote: `${bedLabel} ${formatNumber(bedVolumeM3, 3)} m³ (${p.bedMixRatio}) × ${ratio.cementBags} 包/m³`,
+          formulaNote: `${bedLabel} ${formatNumber(floorAreaSqm, 2)} m² × ${formatNumber(thickCm, 1)}cm × (1+${formatNumber(waste * 100, 1)}%) = ${formatNumber(bedVolumeM3, 3)} m³ (${p.bedMixRatio}) × ${ratio.cementBags} 包/m³`,
         },
         {
           aggregationKey: '水泥砂漿|沙子|散裝|m³',
@@ -164,7 +166,7 @@ export function calculateFloorTileSystem(
           displayQty: roundByStrategy(rawSand, 'ceil_0_1'),
           unit: 'm³',
           rounding: 'ceil_0_1',
-          formulaNote: `${bedLabel} ${formatNumber(bedVolumeM3, 3)} m³ × ${ratio.sandM3}（約 ${approxSandBags} 袋）`,
+          formulaNote: `${bedLabel} ${formatNumber(floorAreaSqm, 2)} m² × ${formatNumber(thickCm, 1)}cm × (1+${formatNumber(waste * 100, 1)}%) = ${formatNumber(bedVolumeM3, 3)} m³ × ${ratio.sandM3}（約 ${approxSandBags} 袋）`,
         },
       );
     }
