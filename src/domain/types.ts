@@ -73,19 +73,27 @@ export interface PlasterParams {
 export type TilePlacement = 'wall' | 'floor' | 'both';
 export type TilePattern = 'straight' | 'stagger' | 'diagonal';
 
-export interface TileParams {
-  type: 'tile';
-  placement: TilePlacement;
-  selectedWallIds: string[] | 'all';
-  selectedFloorIds: string[] | 'all';
+export interface TileSpec {
+  brandName?: string;
   modelName: string;
   tileWidthCm: number;
   tileHeightCm: number;
   piecesPerBox?: number;
   pattern: TilePattern;
   wasteRate: number;
-  includeAdhesive: boolean;
   adhesiveCoverageSqmPerBag: number;
+}
+
+export interface TileParams extends TileSpec {
+  type: 'tile';
+  placement: TilePlacement;
+  selectedWallIds: string[] | 'all';
+  selectedFloorIds: string[] | 'all';
+  /** When placement === 'both', true means wall & floor share the exact same tile spec */
+  sameTileForFloor?: boolean;
+  /** Independent floor tile spec when placement === 'both' and sameTileForFloor === false */
+  floorTile?: TileSpec;
+  includeAdhesive: boolean;
   adhesiveWasteRate: number;
   includeGrout: boolean;
   groutCoverageSqmPerBag: number;

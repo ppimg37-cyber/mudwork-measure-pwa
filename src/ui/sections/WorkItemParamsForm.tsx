@@ -1,4 +1,5 @@
 import {
+  createDefaultFloorTileSpec,
   getRecommendedAdhesiveCoverage,
   getRecommendedTileWasteRate,
 } from '../../domain/presets';
@@ -16,6 +17,7 @@ import type {
   TileParams,
   TilePattern,
   TilePlacement,
+  TileSpec,
   Unit,
   WaterproofParams,
   WorkItemParams,
@@ -90,6 +92,143 @@ const TILE_SIZE_CHIPS: { label: string; w: number; h: number }[] = [
   { label: '20×20', w: 20, h: 20 },
   { label: '15×90', w: 15, h: 90 },
 ];
+
+function TileSpecFields({
+  heading,
+  spec,
+  globalPresets,
+  onChange,
+}: {
+  heading?: string;
+  spec: TileSpec;
+  globalPresets: GlobalPresets;
+  onChange: (patch: Partial<TileSpec>) => void;
+}) {
+  const applySize = (
+    w: number,
+    h: number,
+    pattern: TilePattern = spec.pattern,
+    forceRecommended = false,
+  ) => {
+    const prevRecWaste = getRecommendedTileWasteRate(
+      spec.tileWidthCm,
+      spec.tileHeightCm,
+      spec.pattern,
+      globalPresets,
+    );
+    const prevRecAdh = getRecommendedAdhesiveCoverage(
+      spec.tileWidthCm,
+      spec.tileHeightCm,
+      globalPresets,
+    );
+    const nextRecWaste = getRecommendedTileWasteRate(w, h, pattern, globalPresets);
+    const nextRecAdh = getRecommendedAdhesiveCoverage(w, h, globalPresets);
+
+    const shouldUpdateWaste =
+      forceRecommended || Math.abs(spec.wasteRate - prevRecWaste) < 1e-6;
+    const shouldUpdateAdh =
+      forceRecommended || Math.abs(spec.adhesiveCoverageSqmPerBag - prevRecAdh) < 1e-6;
+
+    onChange({
+      tileWidthCm: w,
+      tileHeightCm: h,
+      pattern,
+      wasteRate: shouldUpdateWaste ? nextRecWaste : spec.wasteRate,
+      adhesiveCoverageSqmPerBag: shouldUpdateAdh
+        ? nextRecAdh
+        : spec.adhesiveCoverageSqmPerBag,
+    });
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {heading && <h3 style={{ margin: 0 }}>{heading}</h3>}
+      <div className="grid-2">
+        <div className="field">
+          <label>品牌（選填）</label>
+          <input
+            className="input"
+            type="text"
+            placeholder="例如：冠軍、三洋、白馬"
+            value={spec.brandName ?? ''}
+            onChange={(e) => onChange({ brandName: e.target.value })}
+          />
+        </div>
+        <div className="field">
+          <label>型號／品名（選填）</label>
+          <input
+            className="input"
+            type="text"
+            placeholder="例如：霧灰、止滑石英磚"
+            value={spec.modelName}
+            onChange={(e) => onChange({ modelName: e.target.value })}
+          />
+        </div>
+      </div>
+      <div className="field">
+        <label>常見磁磚規格快選（cm）</label>
+        <QuickChips
+          options={TILE_SIZE_CHIPS.map((c) => ({
+            label: c.label,
+            value: c,
+            active: spec.tileWidthCm === c.w && spec.tileHeightCm === c.h,
+          }))}
+          onSelect={(c) => applySize(c.w, c.h, spec.pattern, true)}
+        />
+      </div>
+      <div className="grid-3">
+        <NumericInput
+          label="磚寬"
+          value={spec.tileWidthCm}
+          unitLabel="cm"
+          onChange={(v) => applySize(v, spec.tileHeightCm)}
+        />
+        <NumericInput
+          label="磚長"
+          value={spec.tileHeightCm}
+          unitLabel="cm"
+          onChange={(v) => applySize(spec.tileWidthCm, v)}
+        />
+        <NumericInput
+          label="每箱片數"
+          value={spec.piecesPerBox}
+          unitLabel="片"
+          placeholder="選填"
+          allowEmpty
+          onChange={() => {}}
+          onChangeOptional={(v) =>
+            onChange({ piecesPerBox: v && v > 0 ? Math.floor(v) : undefined })
+          }
+        />
+      </div>
+      <div className="field">
+        <label>拼貼方式與損耗</label>
+        <QuickChips
+          options={[
+            { label: '正貼', value: 'straight' as TilePattern, active: spec.pattern === 'straight' },
+            { label: '交丁/工字 (10%)', value: 'stagger' as TilePattern, active: spec.pattern === 'stagger' },
+            { label: '45°斜貼 (15%)', value: 'diagonal' as TilePattern, active: spec.pattern === 'diagonal' },
+          ]}
+          onSelect={(pat) => applySize(spec.tileWidthCm, spec.tileHeightCm, pat, true)}
+        />
+      </div>
+      <div className="grid-2">
+        <NumericInput
+          label="損耗率"
+          value={Number((spec.wasteRate * 100).toFixed(1))}
+          unitLabel="%"
+          onChange={(v) => onChange({ wasteRate: v / 100 })}
+        />
+        <NumericInput
+          label="益膠泥覆蓋率"
+          value={spec.adhesiveCoverageSqmPerBag}
+          unitLabel="m²/包"
+          onChange={(v) => onChange({ adhesiveCoverageSqmPerBag: v })}
+        />
+      </div>
+    </div>
+  );
+}
 
 export function WorkItemParamsForm({
   room,
@@ -339,41 +478,20 @@ export function WorkItemParamsForm({
       case 'tile': {
         const p = params;
         const update = (patch: Partial<TileParams>) => onChange({ ...p, ...patch });
+        const isBoth = p.placement === 'both';
+        const sameTile = isBoth && (p.sameTileForFloor === true || (p.sameTileForFloor === undefined && !p.floorTile));
+        const activeFloorTile: TileSpec = p.floorTile ?? createDefaultFloorTileSpec(globalPresets);
 
-        const applySize = (
-          w: number,
-          h: number,
-          pattern: TilePattern = p.pattern,
-          forceRecommended = false,
-        ) => {
-          const prevRecWaste = getRecommendedTileWasteRate(
-            p.tileWidthCm,
-            p.tileHeightCm,
-            p.pattern,
-            globalPresets,
-          );
-          const prevRecAdh = getRecommendedAdhesiveCoverage(
-            p.tileWidthCm,
-            p.tileHeightCm,
-            globalPresets,
-          );
-          const nextRecWaste = getRecommendedTileWasteRate(w, h, pattern, globalPresets);
-          const nextRecAdh = getRecommendedAdhesiveCoverage(w, h, globalPresets);
-
-          const shouldUpdateWaste =
-            forceRecommended || Math.abs(p.wasteRate - prevRecWaste) < 1e-6;
-          const shouldUpdateAdh =
-            forceRecommended || Math.abs(p.adhesiveCoverageSqmPerBag - prevRecAdh) < 1e-6;
-
-          update({
-            tileWidthCm: w,
-            tileHeightCm: h,
-            pattern,
-            wasteRate: shouldUpdateWaste ? nextRecWaste : p.wasteRate,
-            adhesiveCoverageSqmPerBag: shouldUpdateAdh
-              ? nextRecAdh
-              : p.adhesiveCoverageSqmPerBag,
-          });
+        const handlePlacementChange = (pl: TilePlacement) => {
+          if (pl === 'both') {
+            update({
+              placement: 'both',
+              sameTileForFloor: p.sameTileForFloor ?? false,
+              floorTile: p.floorTile ?? createDefaultFloorTileSpec(globalPresets),
+            });
+          } else {
+            update({ placement: pl });
+          }
         };
 
         return (
@@ -384,9 +502,9 @@ export function WorkItemParamsForm({
                 options={[
                   { label: '壁磚（牆面）', value: 'wall' as TilePlacement, active: p.placement === 'wall' },
                   { label: '地磚（地坪）', value: 'floor' as TilePlacement, active: p.placement === 'floor' },
-                  { label: '牆＋地同款', value: 'both' as TilePlacement, active: p.placement === 'both' },
+                  { label: '壁＋地一起算', value: 'both' as TilePlacement, active: p.placement === 'both' },
                 ]}
-                onSelect={(pl) => update({ placement: pl })}
+                onSelect={handlePlacementChange}
               />
             </div>
             {(p.placement === 'wall' || p.placement === 'both') && (
@@ -396,77 +514,59 @@ export function WorkItemParamsForm({
                 onChange={(ids) => update({ selectedWallIds: ids })}
               />
             )}
-            <div className="field">
-              <label>磁磚品名／型號（選填，同型號跨空間會自動合併算箱）</label>
-              <input
-                className="input"
-                type="text"
-                placeholder="例如：冠軍霧灰、止滑石英磚"
-                value={p.modelName}
-                onChange={(e) => update({ modelName: e.target.value })}
+
+            {isBoth ? (
+              <>
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={sameTile}
+                    onChange={(e) =>
+                      update({
+                        sameTileForFloor: e.target.checked,
+                        floorTile: p.floorTile ?? createDefaultFloorTileSpec(globalPresets),
+                      })
+                    }
+                  />
+                  <span>地磚與壁磚使用同款同尺寸（通鋪）</span>
+                </label>
+
+                <div
+                  className="card"
+                  style={{ background: 'var(--surface-alt)', borderWidth: 1 }}
+                >
+                  <TileSpecFields
+                    heading={sameTile ? '壁＋地共用磁磚規格' : '壁磚規格（牆面）'}
+                    spec={p}
+                    globalPresets={globalPresets}
+                    onChange={(patch) => update(patch)}
+                  />
+                </div>
+
+                {!sameTile && (
+                  <div
+                    className="card"
+                    style={{ background: 'var(--surface-alt)', borderWidth: 1 }}
+                  >
+                    <TileSpecFields
+                      heading="地磚規格（地坪）"
+                      spec={activeFloorTile}
+                      globalPresets={globalPresets}
+                      onChange={(patch) =>
+                        update({ floorTile: { ...activeFloorTile, ...patch } })
+                      }
+                    />
+                  </div>
+                )}
+              </>
+            ) : (
+              <TileSpecFields
+                spec={p}
+                globalPresets={globalPresets}
+                onChange={(patch) => update(patch)}
               />
-            </div>
-            <div className="field">
-              <label>常見磁磚規格快選（cm）</label>
-              <QuickChips
-                options={TILE_SIZE_CHIPS.map((c) => ({
-                  label: c.label,
-                  value: c,
-                  active: p.tileWidthCm === c.w && p.tileHeightCm === c.h,
-                }))}
-                onSelect={(c) => applySize(c.w, c.h, p.pattern, true)}
-              />
-            </div>
-            <div className="grid-3">
-              <NumericInput
-                label="磚寬"
-                value={p.tileWidthCm}
-                unitLabel="cm"
-                onChange={(v) => applySize(v, p.tileHeightCm)}
-              />
-              <NumericInput
-                label="磚長"
-                value={p.tileHeightCm}
-                unitLabel="cm"
-                onChange={(v) => applySize(p.tileWidthCm, v)}
-              />
-              <NumericInput
-                label="每箱片數"
-                value={p.piecesPerBox}
-                unitLabel="片"
-                placeholder="選填"
-                allowEmpty
-                onChange={() => {}}
-                onChangeOptional={(v) =>
-                  update({ piecesPerBox: v && v > 0 ? Math.floor(v) : undefined })
-                }
-              />
-            </div>
-            <div className="field">
-              <label>拼貼方式與損耗</label>
-              <QuickChips
-                options={[
-                  { label: '正貼', value: 'straight' as TilePattern, active: p.pattern === 'straight' },
-                  { label: '交丁/工字 (10%)', value: 'stagger' as TilePattern, active: p.pattern === 'stagger' },
-                  { label: '45°斜貼 (15%)', value: 'diagonal' as TilePattern, active: p.pattern === 'diagonal' },
-                ]}
-                onSelect={(pat) => applySize(p.tileWidthCm, p.tileHeightCm, pat, true)}
-              />
-            </div>
-            <div className="grid-2">
-              <NumericInput
-                label="損耗率"
-                value={Number((p.wasteRate * 100).toFixed(1))}
-                unitLabel="%"
-                onChange={(v) => update({ wasteRate: v / 100 })}
-              />
-              <NumericInput
-                label="益膠泥覆蓋率"
-                value={p.adhesiveCoverageSqmPerBag}
-                unitLabel="m²/包"
-                onChange={(v) => update({ adhesiveCoverageSqmPerBag: v })}
-              />
-            </div>
+            )}
+
             <div className="grid-2">
               <label className="checkbox-row">
                 <input

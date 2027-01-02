@@ -124,6 +124,22 @@ export function applyGlobalPresetsPreservingIdentity(
   }
 
   if (prev.type === 'tile' && fresh.type === 'tile') {
+    const updatedFloorTile = prev.floorTile
+      ? {
+          ...prev.floorTile,
+          wasteRate: getRecommendedTileWasteRate(
+            prev.floorTile.tileWidthCm,
+            prev.floorTile.tileHeightCm,
+            prev.floorTile.pattern,
+            presets,
+          ),
+          adhesiveCoverageSqmPerBag: getRecommendedAdhesiveCoverage(
+            prev.floorTile.tileWidthCm,
+            prev.floorTile.tileHeightCm,
+            presets,
+          ),
+        }
+      : undefined;
     return {
       ...workItem,
       params: {
@@ -139,6 +155,7 @@ export function applyGlobalPresetsPreservingIdentity(
           prev.tileHeightCm,
           presets,
         ),
+        floorTile: updatedFloorTile,
         adhesiveWasteRate: presets.tile.adhesiveWasteRate,
         groutCoverageSqmPerBag: presets.tile.groutCoverage,
       },

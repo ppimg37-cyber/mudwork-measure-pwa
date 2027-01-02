@@ -1,6 +1,9 @@
 import { useState } from 'react';
-import { WORK_ITEM_LABELS } from '../../domain/presets';
-import type { Project, Room, Unit, WorkItem, WorkItemType } from '../../domain/types';
+import {
+  createDefaultFloorTileSpec,
+  WORK_ITEM_LABELS,
+} from '../../domain/presets';
+import type { Project, Room, TilePlacement, Unit, WorkItem, WorkItemType } from '../../domain/types';
 import { useAppState } from '../../state/AppContext';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ExportTab } from '../sections/ExportTab';
@@ -79,14 +82,42 @@ export function ProjectDetailPage({
     onToast(`已刪除空間：${room.name}`);
   };
 
-  const handleAddWorkItem = (type: WorkItemType) => {
+  const handleAddWorkItem = (type: WorkItemType, tilePlacement?: TilePlacement) => {
     if (!activeRoom) return;
     const item = createWorkItemWithSnapshot(type);
+    if (type === 'tile' && item.params.type === 'tile' && tilePlacement) {
+      if (tilePlacement === 'floor') {
+        const floorDefaults = createDefaultFloorTileSpec(globalPresets);
+        item.params = {
+          ...item.params,
+          placement: 'floor',
+          tileWidthCm: floorDefaults.tileWidthCm,
+          tileHeightCm: floorDefaults.tileHeightCm,
+          wasteRate: floorDefaults.wasteRate,
+          adhesiveCoverageSqmPerBag: floorDefaults.adhesiveCoverageSqmPerBag,
+        };
+      } else if (tilePlacement === 'both') {
+        item.params = {
+          ...item.params,
+          placement: 'both',
+          sameTileForFloor: false,
+          floorTile: createDefaultFloorTileSpec(globalPresets),
+        };
+      }
+    }
     updateActiveRoom((prev) => ({
       ...prev,
       workItems: [...prev.workItems, item],
     }));
-    onToast(`已新增工項：${WORK_ITEM_LABELS[type]}`);
+    const label =
+      type === 'tile'
+        ? tilePlacement === 'floor'
+          ? '貼地磚'
+          : tilePlacement === 'both'
+            ? '壁磚＋地磚'
+            : '貼壁磚'
+        : WORK_ITEM_LABELS[type];
+    onToast(`已新增工項：${label}`);
   };
 
   const handleUpdateWorkItem = (nextItem: WorkItem) => {
@@ -261,7 +292,7 @@ export function ProjectDetailPage({
                     點選下方五大工項，直接共用上面量好的尺寸與洞口自動算料：
                   </p>
                   <div className="chips-row">
-                    {WORK_ITEM_TYPES.map((t) => (
+                    {WORK_ITEM_TYPES.filter((t) => t !== 'tile').map((t) => (
                       <button
                         key={t}
                         type="button"
@@ -271,6 +302,27 @@ export function ProjectDetailPage({
                         ＋{WORK_ITEM_LABELS[t]}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => handleAddWorkItem('tile', 'wall')}
+                    >
+                      ＋貼壁磚
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => handleAddWorkItem('tile', 'floor')}
+                    >
+                      ＋貼地磚
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => handleAddWorkItem('tile', 'both')}
+                    >
+                      ＋壁＋地磁磚
+                    </button>
                   </div>
                 </section>
 

@@ -174,17 +174,21 @@ describe('five masonry calculators', () => {
     expect(bothBag?.rawQty).toBeCloseTo(34.02, 4);
   });
 
-  it('calculates wall + floor combined tiling when same tile is used on both surfaces', () => {
+  it('calculates wall + floor combined tiling for both same-tile and separate brand/size specs', () => {
     const room = makeSimpleRoom(10, 5); // wall 10m2 + floor 5m2 = 15m2
     const base = createDefaultWorkItemParams('tile', DEFAULT_GLOBAL_PRESETS);
     if (base.type !== 'tile') throw new Error('expected tile');
-    const bothTile: WorkItem = {
-      id: 'wi-tile-both',
+
+    // Case A: same tile on wall & floor (legacy compatible when sameTileForFloor is true/omitted)
+    const sameTile: WorkItem = {
+      id: 'wi-tile-same',
       type: 'tile',
       enabled: true,
       params: {
         ...base,
         placement: 'both',
+        sameTileForFloor: true,
+        brandName: '冠軍',
         modelName: '通鋪灰',
         tileWidthCm: 60,
         tileHeightCm: 60,
@@ -193,14 +197,58 @@ describe('five masonry calculators', () => {
         includeGrout: true,
       },
     };
-    const res = calculateWorkItem(room, bothTile, 'cm');
-    expect(res.netAreaSqm).toBeCloseTo(15, 4);
-    const tileMat = res.materials.find((m) => m.category === '磁磚');
-    // 15 / 0.36 * 1.08 = 45 pcs
-    expect(tileMat?.rawQty).toBeCloseTo(45, 4);
-    expect(tileMat?.displayQty).toBe(45);
-    expect(res.formulaText).toContain('牆面');
-    expect(res.formulaText).toContain('地坪');
+    const sameRes = calculateWorkItem(room, sameTile, 'cm');
+    expect(sameRes.netAreaSqm).toBeCloseTo(15, 4);
+    const sameTileMat = sameRes.materials.find((m) => m.category === '磁磚');
+    expect(sameTileMat?.name).toContain('冠軍');
+    expect(sameTileMat?.rawQty).toBeCloseTo(45, 4);
+
+    // Case B: separate brand & size for wall (冠軍 30x60) vs floor (三洋 30x30) in one card
+    const splitTile: WorkItem = {
+      id: 'wi-tile-split',
+      type: 'tile',
+      enabled: true,
+      params: {
+        ...base,
+        placement: 'both',
+        sameTileForFloor: false,
+        brandName: '冠軍',
+        modelName: '霧灰',
+        tileWidthCm: 30,
+        tileHeightCm: 60,
+        piecesPerBox: 8,
+        wasteRate: 0.05,
+        adhesiveCoverageSqmPerBag: 3.0,
+        floorTile: {
+          brandName: '三洋',
+          modelName: '止滑',
+          tileWidthCm: 30,
+          tileHeightCm: 30,
+          piecesPerBox: 11,
+          pattern: 'straight',
+          wasteRate: 0.05,
+          adhesiveCoverageSqmPerBag: 4.0,
+        },
+        includeAdhesive: true,
+        includeGrout: true,
+      },
+    };
+    const splitRes = calculateWorkItem(room, splitTile, 'cm');
+    expect(splitRes.netAreaSqm).toBeCloseTo(15, 4);
+    const tileMats = splitRes.materials.filter((m) => m.category === '磁磚');
+    expect(tileMats).toHaveLength(2);
+    const wallMat = tileMats.find((m) => m.name.includes('壁磚'));
+    const floorMat = tileMats.find((m) => m.name.includes('地磚'));
+    expect(wallMat?.name).toContain('冠軍');
+    expect(wallMat?.name).toContain('30×60');
+    expect(wallMat?.rawQty).toBeCloseTo((10 / 0.18) * 1.05, 4);
+    expect(floorMat?.name).toContain('三洋');
+    expect(floorMat?.name).toContain('30×30');
+    expect(floorMat?.rawQty).toBeCloseTo((5 / 0.09) * 1.05, 4);
+
+    // Adhesive combines wall (10 * 1.05 / 3.0 = 3.5) + floor (5 * 1.05 / 4.0 = 1.3125) = 4.8125 bags
+    const adhMat = splitRes.materials.find((m) => m.name.includes('益膠泥'));
+    expect(adhMat?.rawQty).toBeCloseTo(4.8125, 4);
   });
 
   it('calculates wall 30x60 and floor 30x30 tiles matching spec 7.1 worked example', () => {

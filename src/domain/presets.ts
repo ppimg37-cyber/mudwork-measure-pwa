@@ -1,6 +1,7 @@
 import type {
   GlobalPresets,
   TilePattern,
+  TileSpec,
   WorkItemParams,
   WorkItemType,
 } from './types';
@@ -112,6 +113,23 @@ export function getRecommendedAdhesiveCoverage(
     : presets.tile.adhesiveStandardCoverage;
 }
 
+export function createDefaultFloorTileSpec(
+  presets: GlobalPresets = DEFAULT_GLOBAL_PRESETS,
+): TileSpec {
+  const defaultW = 30;
+  const defaultH = 30;
+  return {
+    brandName: '',
+    modelName: '',
+    tileWidthCm: defaultW,
+    tileHeightCm: defaultH,
+    piecesPerBox: undefined,
+    pattern: 'straight',
+    wasteRate: getRecommendedTileWasteRate(defaultW, defaultH, 'straight', presets),
+    adhesiveCoverageSqmPerBag: getRecommendedAdhesiveCoverage(defaultW, defaultH, presets),
+  };
+}
+
 export function createDefaultWorkItemParams(
   type: WorkItemType,
   presets: GlobalPresets = DEFAULT_GLOBAL_PRESETS,
@@ -153,12 +171,15 @@ export function createDefaultWorkItemParams(
         placement: 'wall',
         selectedWallIds: 'all',
         selectedFloorIds: 'all',
+        brandName: '',
         modelName: '',
         tileWidthCm: defaultW,
         tileHeightCm: defaultH,
         piecesPerBox: undefined,
         pattern: 'straight',
         wasteRate: getRecommendedTileWasteRate(defaultW, defaultH, 'straight', p),
+        sameTileForFloor: false,
+        floorTile: createDefaultFloorTileSpec(p),
         includeAdhesive: true,
         adhesiveCoverageSqmPerBag: getRecommendedAdhesiveCoverage(defaultW, defaultH, p),
         adhesiveWasteRate: p.tile.adhesiveWasteRate,
