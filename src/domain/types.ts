@@ -570,8 +570,11 @@ export interface RoomCalcResult {
   wallDeductionSqm: number;
   wallNetSqm: number;
   wallNetPing: number;
+  wallFormulaText?: string;
   floorNetSqm: number;
   floorNetPing: number;
+  floorFormulaText?: string;
+  beamFormulaText?: string;
   itemResults: WorkItemCalcResult[];
 }
 

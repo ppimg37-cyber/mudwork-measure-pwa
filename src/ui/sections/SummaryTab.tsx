@@ -170,6 +170,11 @@ export function SummaryTab({ project, onToast }: SummaryTabProps) {
                   複製此空間
                 </button>
               </div>
+              <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                {r.wallFormulaText && <div>牆面算式：{r.wallFormulaText}</div>}
+                {r.floorFormulaText && <div>地坪算式：{r.floorFormulaText}</div>}
+                {r.beamFormulaText && <div>樑面算式：{r.beamFormulaText}</div>}
+              </div>
               {roomMats.length > 0 && (
                 <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 14 }}>
                   {roomMats.map((m) => {

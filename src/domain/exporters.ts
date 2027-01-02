@@ -106,6 +106,15 @@ export function formatLinePerRoomWithFormulas(
     lines.push(
       `牆面 ${formatNumber(roomRes.wallNetSqm, 2)} m² (${formatNumber(roomRes.wallNetPing, 2)} 坪) ｜ 地坪 ${formatNumber(roomRes.floorNetSqm, 2)} m² (${formatNumber(roomRes.floorNetPing, 2)} 坪)`,
     );
+    if (roomRes.wallFormulaText) {
+      lines.push(`牆面算式：${roomRes.wallFormulaText}`);
+    }
+    if (roomRes.floorFormulaText) {
+      lines.push(`地坪算式：${roomRes.floorFormulaText}`);
+    }
+    if (roomRes.beamFormulaText) {
+      lines.push(`樑面算式：${roomRes.beamFormulaText}`);
+    }
 
     if (roomMats.length === 0) {
       lines.push('（尚無已啟用工項）');

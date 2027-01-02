@@ -84,6 +84,8 @@ describe('LINE, CSV, and JSON exporters', () => {
     const perRoomFormulas = formatLinePerRoomWithFormulas(project, summary);
     expect(perRoomFormulas).toContain('【各空間叫料與計算式】大安區林宅 3F');
     expect(perRoomFormulas).toContain('■ 主浴');
+    expect(perRoomFormulas).toContain('牆面算式：');
+    expect(perRoomFormulas).toContain('地坪算式：');
     expect(perRoomFormulas).toContain('算式：');
 
     const detailed = formatLineDetailedReport(project, summary);

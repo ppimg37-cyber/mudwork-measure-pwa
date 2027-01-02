@@ -1,5 +1,10 @@
 import { calculateWorkItem, roundByStrategy } from './calculators';
-import { computeFloorGeometry, computeWallGeometry, formatNumber } from './geometry';
+import {
+  computeBeamGeometry,
+  computeFloorGeometry,
+  computeWallGeometry,
+  formatNumber,
+} from './geometry';
 import type {
   AggregatedMaterial,
   MaterialLine,
@@ -35,6 +40,7 @@ export function summarizeProject(project: Project): ProjectSummary {
   for (const room of project.rooms) {
     const wallGeom = computeWallGeometry(room.walls, room.openings, 'all', project.defaultUnit);
     const floorGeom = computeFloorGeometry(room.floors, 'all', project.defaultUnit);
+    const beamGeom = computeBeamGeometry(room.beams, room.ceilingHeightM, project.defaultUnit);
     const itemResults = room.workItems
       .filter((wi) => wi.enabled)
       .map((wi) => calculateWorkItem(room, wi, project.defaultUnit));
@@ -46,8 +52,11 @@ export function summarizeProject(project: Project): ProjectSummary {
       wallDeductionSqm: wallGeom.deductionAreaSqm,
       wallNetSqm: wallGeom.netAreaSqm,
       wallNetPing: wallGeom.netPing,
+      wallFormulaText: wallGeom.formulaText,
       floorNetSqm: floorGeom.netAreaSqm,
       floorNetPing: floorGeom.netPing,
+      floorFormulaText: floorGeom.formulaText,
+      beamFormulaText: beamGeom.formulaText || undefined,
       itemResults,
     });
 
