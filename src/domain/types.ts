@@ -81,6 +81,10 @@ export interface Opening {
   sillHeightM: number;
   /** Specific wall ID or 'all_walls' */
   wallId: string | 'all_walls';
+  /** Whether the exterior/opposite side of this opening needs perimeter waterproofing (e.g. windows) */
+  waterproofFrame?: boolean;
+  /** Perimeter waterproofing band width around all 4 edges in meters (default 0.3m = 30cm) */
+  waterproofBandWidthM?: number;
 }
 
 export type BrickType = 'red_half' | 'red_full' | 'light_brick' | 'custom';
@@ -166,6 +170,8 @@ export interface WaterproofParams {
   type: 'waterproof';
   includeFloor: boolean;
   includeWall: boolean;
+  /** Include perimeter waterproofing around openings marked with waterproofFrame (default true) */
+  includeOpeningFrames?: boolean;
   selectedFloorIds: string[] | 'all';
   selectedWallIds: string[] | 'all';
   /** Rise height in meters or 'full' */

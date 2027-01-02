@@ -421,4 +421,103 @@ describe('five masonry calculators', () => {
     expect(tape?.displayQty).toBe(1);
     expect(tape?.formulaNote).toContain('8.82');
   });
+
+  it('calculates exterior opening/window frame perimeter waterproofing (30cm default band) without affecting interior-only openings', () => {
+    const room: Room = {
+      id: 'r-win',
+      name: '客廳外牆',
+      note: '',
+      walls: [{ id: 'w1', name: 'A牆', lengthM: 4.0, heightM: 2.8 }],
+      floors: [{ id: 'f1', name: '地坪', lengthM: 4.0, widthM: 3.0 }],
+      openings: [
+        {
+          id: 'o-win',
+          type: 'window',
+          name: '外牆鋁窗',
+          widthM: 1.2,
+          heightM: 1.2,
+          count: 2,
+          sillHeightM: 0.9,
+          wallId: 'w1',
+          waterproofFrame: true,
+          waterproofBandWidthM: 0.3,
+        },
+        {
+          id: 'o-door',
+          type: 'door',
+          name: '室內門',
+          widthM: 0.9,
+          heightM: 2.1,
+          count: 1,
+          sillHeightM: 0,
+          wallId: 'w1',
+          waterproofFrame: false,
+        },
+      ],
+      workItems: [],
+    };
+
+    const base = createDefaultWorkItemParams('waterproof', DEFAULT_GLOBAL_PRESETS);
+    if (base.type !== 'waterproof') throw new Error('expected waterproof');
+
+    // Frame-only waterproofing (interior wall/floor do not need waterproofing, only exterior window frame)
+    // Per window: (1.2 + 0.6)*(1.2 + 0.6) - 1.2*1.2 = 3.24 - 1.44 = 1.80 m2; x2 = 3.60 m2
+    const frameOnlyItem: WorkItem = {
+      id: 'wi-wp-frame-only',
+      type: 'waterproof',
+      enabled: true,
+      params: {
+        ...base,
+        includeFloor: false,
+        includeWall: false,
+        includeOpeningFrames: true,
+        coats: 2,
+        coverageSqmPerBucketPerCoat: 15,
+        wasteRate: 0.05,
+        includeMesh: true,
+        meshRollSqm: 50,
+        meshWasteRate: 0.05,
+      },
+    };
+    const frameOnlyRes = calculateWorkItem(room, frameOnlyItem, 'cm');
+    expect(frameOnlyRes.netAreaSqm).toBeCloseTo(3.6, 5);
+    expect(frameOnlyRes.warnings).toHaveLength(0);
+    expect(frameOnlyRes.title).toContain('窗框四周');
+    expect(frameOnlyRes.formulaText).toContain('窗框四周防水');
+    const frameBucket = frameOnlyRes.materials.find((m) => m.category === '防水材');
+    expect(frameBucket?.rawQty).toBeCloseTo((3.6 * 2 * 1.05) / 15, 5);
+    expect(frameBucket?.displayQty).toBe(1);
+
+    // Excluding opening frames on an interior-only waterproof item ignores marked windows
+    const interiorOnlyItem: WorkItem = {
+      id: 'wi-wp-interior',
+      type: 'waterproof',
+      enabled: true,
+      params: {
+        ...base,
+        includeFloor: true,
+        includeWall: false,
+        includeOpeningFrames: false,
+      },
+    };
+    const interiorRes = calculateWorkItem(room, interiorOnlyItem, 'cm');
+    expect(interiorRes.netAreaSqm).toBeCloseTo(12.0, 5);
+    expect(interiorRes.formulaText).not.toContain('窗框四周防水');
+
+    // Combined floor + window frame perimeter waterproofing
+    const combinedItem: WorkItem = {
+      id: 'wi-wp-combined',
+      type: 'waterproof',
+      enabled: true,
+      params: {
+        ...base,
+        includeFloor: true,
+        includeWall: false,
+        includeOpeningFrames: true,
+      },
+    };
+    const combinedRes = calculateWorkItem(room, combinedItem, 'cm');
+    expect(combinedRes.netAreaSqm).toBeCloseTo(15.6, 5);
+    expect(combinedRes.title).toContain('窗框四周');
+  });
 });

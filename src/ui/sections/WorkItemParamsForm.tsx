@@ -1,3 +1,4 @@
+import { computeOpeningFrameWaterproofGeometry, formatNumber } from '../../domain/geometry';
 import {
   createDefaultFloorTileSpec,
   getRecommendedAdhesiveCoverage,
@@ -704,6 +705,8 @@ export function WorkItemParamsForm({
       case 'waterproof': {
         const p = params;
         const update = (patch: Partial<WaterproofParams>) => onChange({ ...p, ...patch });
+        const includeOpeningFrames = p.includeOpeningFrames ?? true;
+        const frameWpGeom = computeOpeningFrameWaterproofGeometry(room.openings, unit);
         return (
           <>
             <div className="grid-2">
@@ -724,6 +727,26 @@ export function WorkItemParamsForm({
                 <span>含牆面翻起防水</span>
               </label>
             </div>
+
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={includeOpeningFrames}
+                onChange={(e) => update({ includeOpeningFrames: e.target.checked })}
+              />
+              <span>
+                含窗框四周防水（外牆／對外側開孔四邊
+                {frameWpGeom.openingCount > 0
+                  ? `，已標記 ${formatNumber(frameWpGeom.openingCount, 0)} 處／${formatNumber(frameWpGeom.netAreaSqm, 2)} m²`
+                  : '，目前尚未標記開孔'}
+                ）
+              </span>
+            </label>
+            {includeOpeningFrames && frameWpGeom.openingCount === 0 && room.openings.length > 0 && (
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                提示：室內面不需做窗框防水；若窗戶對面（外牆側）需要施作，請至上方「牆面洞口扣減」勾選該窗戶的「需施作窗框四周防水」。
+              </p>
+            )}
 
             {p.includeWall && (
               <>

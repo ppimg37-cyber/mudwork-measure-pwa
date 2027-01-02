@@ -7,6 +7,7 @@ import type {
 } from './types';
 
 export const PING_PER_SQM = 0.3025;
+export const DEFAULT_OPENING_WATERPROOF_BAND_M = 0.3;
 
 export const WORK_ITEM_LABELS: Record<WorkItemType, string> = {
   brick: '砌磚',
@@ -227,6 +228,7 @@ export function createDefaultWorkItemParams(
         type: 'waterproof',
         includeFloor: true,
         includeWall: true,
+        includeOpeningFrames: true,
         selectedFloorIds: 'all',
         selectedWallIds: 'all',
         riseHeightM: p.waterproof.defaultRiseHeightCm / 100,

@@ -1,4 +1,4 @@
-import { PING_PER_SQM } from './presets';
+import { DEFAULT_OPENING_WATERPROOF_BAND_M, PING_PER_SQM } from './presets';
 import type { FloorSurface, Opening, Unit, WallSurface } from './types';
 
 export interface SurfaceGeometryResult {
@@ -13,6 +13,13 @@ export interface SurfaceGeometryResult {
 
 export interface WaterproofWallGeometryResult extends SurfaceGeometryResult {
   selectedWallTotalLengthM: number;
+}
+
+export interface OpeningFrameWaterproofGeometryResult {
+  openingCount: number;
+  netAreaSqm: number;
+  netPing: number;
+  formulaText: string;
 }
 
 export function safePositive(n: number): number {
@@ -356,5 +363,67 @@ export function computeWallBandGeometry(
     formulaText,
     deductionExceedsGross,
     unassignedOpeningsWarningCount,
+  };
+}
+
+/**
+ * Computes perimeter waterproofing band area around all 4 edges of a single opening type
+ * including the 4 outer corners: (W + 2B)(H + 2B) - W*H = 2B(W + H) + 4B^2.
+ */
+export function computeSingleOpeningFrameWaterproofSqm(
+  widthM: number,
+  heightM: number,
+  bandWidthM: number,
+  count = 1,
+): number {
+  const w = safePositive(widthM);
+  const h = safePositive(heightM);
+  const b = safePositive(bandWidthM);
+  const c = safePositive(count);
+  if (w === 0 || h === 0 || b === 0 || c === 0) return 0;
+  return (2 * b * (w + h) + 4 * b * b) * c;
+}
+
+/**
+ * Computes total exterior/opposite-side perimeter waterproofing area for all openings
+ * marked with `waterproofFrame: true`.
+ */
+export function computeOpeningFrameWaterproofGeometry(
+  openings: Opening[],
+  unit: Unit,
+): OpeningFrameWaterproofGeometryResult {
+  let openingCount = 0;
+  let netAreaSqm = 0;
+  const parts: string[] = [];
+  const unitLabel = unit === 'cm' ? 'cm' : 'm';
+
+  for (const o of openings) {
+    if (!o.waterproofFrame) continue;
+    const w = safePositive(o.widthM);
+    const h = safePositive(o.heightM);
+    const count = safePositive(o.count);
+    const bandM = safePositive(o.waterproofBandWidthM ?? DEFAULT_OPENING_WATERPROOF_BAND_M);
+    if (w === 0 || h === 0 || count === 0 || bandM === 0) continue;
+
+    const area = computeSingleOpeningFrameWaterproofSqm(w, h, bandM, count);
+    netAreaSqm += area;
+    openingCount += count;
+    const countLabel = count > 1 ? `×${formatNumber(count, 0)}` : '';
+    parts.push(
+      `${o.name}(${formatLength(w, unit)}×${formatLength(h, unit)} 四邊塗寬${formatLength(bandM, unit)}${unitLabel}${countLabel})`,
+    );
+  }
+
+  const netPing = toPing(netAreaSqm);
+  const formulaText =
+    parts.length > 0
+      ? `窗框四周防水[${unitLabel}](${parts.join(' + ')}) = ${formatNumber(netAreaSqm, 2)} m² (${formatNumber(netPing, 2)} 坪)`
+      : '';
+
+  return {
+    openingCount,
+    netAreaSqm,
+    netPing,
+    formulaText,
   };
 }

@@ -1,5 +1,6 @@
 import {
   computeFloorGeometry,
+  computeOpeningFrameWaterproofGeometry,
   computeWaterproofWallRiseGeometry,
   formatLength,
   formatNumber,
@@ -25,6 +26,8 @@ export function calculateWaterproof(
   const p = item.params;
   const warnings: string[] = [];
 
+  const includeOpeningFrames = p.includeOpeningFrames ?? true;
+
   const floorGeom = p.includeFloor
     ? computeFloorGeometry(room.floors, p.selectedFloorIds, unit)
     : null;
@@ -37,9 +40,15 @@ export function calculateWaterproof(
         unit,
       )
     : null;
+  const frameGeom = includeOpeningFrames
+    ? computeOpeningFrameWaterproofGeometry(room.openings, unit)
+    : null;
+  const hasFrameArea = (frameGeom?.netAreaSqm ?? 0) > 0;
 
-  if (!p.includeFloor && !p.includeWall) {
-    warnings.push('地坪與牆面防水皆未勾選，面積為 0。');
+  if (!p.includeFloor && !p.includeWall && !includeOpeningFrames) {
+    warnings.push('地坪、牆面與窗框四周防水皆未勾選，面積為 0。');
+  } else if (!p.includeFloor && !p.includeWall && includeOpeningFrames && !hasFrameArea) {
+    warnings.push('尚未在上方「牆面洞口扣減」勾選任何需施作窗框四周防水的開孔，面積為 0。');
   }
   if (wallGeom?.deductionExceedsGross) {
     warnings.push('牆面防水翻起範圍內洞口扣減大於牆面積，牆面淨面積已歸零。');
@@ -50,9 +59,12 @@ export function calculateWaterproof(
     );
   }
 
-  const grossAreaSqm = (floorGeom?.grossAreaSqm ?? 0) + (wallGeom?.grossAreaSqm ?? 0);
+  const frameAreaSqm = frameGeom?.netAreaSqm ?? 0;
+  const grossAreaSqm =
+    (floorGeom?.grossAreaSqm ?? 0) + (wallGeom?.grossAreaSqm ?? 0) + frameAreaSqm;
   const deductionAreaSqm = wallGeom?.deductionAreaSqm ?? 0;
-  const singleCoatNetSqm = (floorGeom?.netAreaSqm ?? 0) + (wallGeom?.netAreaSqm ?? 0);
+  const singleCoatNetSqm =
+    (floorGeom?.netAreaSqm ?? 0) + (wallGeom?.netAreaSqm ?? 0) + frameAreaSqm;
   const netPing = toPing(singleCoatNetSqm);
 
   const coats = Math.max(1, Math.round(safePositive(p.coats) || 1));
@@ -125,12 +137,22 @@ export function calculateWaterproof(
   const exprParts: string[] = [];
   if (floorGeom) exprParts.push(floorGeom.formulaText);
   if (wallGeom) exprParts.push(wallGeom.formulaText);
-  const riseLabel =
-    !p.includeWall
-      ? '僅地坪'
-      : p.riseHeightM === 'full'
+  if (frameGeom && frameGeom.netAreaSqm > 0) exprParts.push(frameGeom.formulaText);
+
+  const scopeParts: string[] = [];
+  if (p.includeWall) {
+    scopeParts.push(
+      p.riseHeightM === 'full'
         ? '全高'
-        : `翻高${formatLength(p.riseHeightM, unit)}${unit === 'cm' ? 'cm' : 'm'}`;
+        : `翻高${formatLength(p.riseHeightM, unit)}${unit === 'cm' ? 'cm' : 'm'}`,
+    );
+  } else if (p.includeFloor) {
+    scopeParts.push('僅地坪');
+  }
+  if (hasFrameArea) {
+    scopeParts.push('窗框四周');
+  }
+  const riseLabel = scopeParts.length > 0 ? scopeParts.join('＋') : '僅地坪';
 
   return {
     workItemId: item.id,

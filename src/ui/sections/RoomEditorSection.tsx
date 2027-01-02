@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import {
   computeFloorGeometry,
+  computeOpeningFrameWaterproofGeometry,
+  computeSingleOpeningFrameWaterproofSqm,
   computeWallGeometry,
   formatNumber,
 } from '../../domain/geometry';
+import { DEFAULT_OPENING_WATERPROOF_BAND_M } from '../../domain/presets';
 import { reconcileRoomWallReferences } from '../../domain/roomHelpers';
 import type { FloorSurface, Opening, OpeningType, Room, Unit, WallSurface } from '../../domain/types';
 import { createRectangularWalls, generateId } from '../../storage/repository';
@@ -24,6 +27,12 @@ const WALL_HEIGHT_CHIPS = [
   { label: '260cm', value: 2.6 },
   { label: '280cm', value: 2.8 },
   { label: '300cm', value: 3.0 },
+];
+
+const OPENING_WP_BAND_CHIPS = [
+  { label: '20cm', value: 0.2 },
+  { label: '30cm（標準）', value: 0.3 },
+  { label: '45cm', value: 0.45 },
 ];
 
 const QUICK_OPENING_PRESETS: {
@@ -57,6 +66,7 @@ export function RoomEditorSection({
 
   const wallGeom = computeWallGeometry(room.walls, room.openings, 'all', unit);
   const floorGeom = computeFloorGeometry(room.floors, 'all', unit);
+  const frameWpGeom = computeOpeningFrameWaterproofGeometry(room.openings, unit);
 
   const commitApplyRect = () => {
     const newWalls = createRectangularWalls(rectLenM, rectWidM, rectHeightM);
@@ -219,6 +229,16 @@ export function RoomEditorSection({
       {wallGeom.deductionExceedsGross && (
         <div className="alert-warn">
           ⚠️ 洞口扣減面積（{formatNumber(wallGeom.deductionAreaSqm, 2)} m²）大於牆面總面積，請確認尺寸。
+        </div>
+      )}
+
+      {frameWpGeom.openingCount > 0 && (
+        <div className="alert-info">
+          💧 窗框四周防水（外牆／對外側）：
+          <strong>
+            {formatNumber(frameWpGeom.netAreaSqm, 2)} m²（{formatNumber(frameWpGeom.netPing, 2)} 坪）
+          </strong>
+          ，共 {formatNumber(frameWpGeom.openingCount, 0)} 處開孔（於下方「防水塗佈」工項自動計料）
         </div>
       )}
 
@@ -414,70 +434,124 @@ export function RoomEditorSection({
         ))}
       </div>
 
-      {room.openings.map((o) => (
-        <div
-          key={o.id}
-          className="card"
-          style={{ padding: 10, background: 'var(--surface-alt)', borderWidth: 1 }}
-        >
-          <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
-            <input
-              className="input"
-              style={{ flex: 1, minHeight: 40, padding: '6px 10px', fontSize: 15 }}
-              value={o.name}
-              aria-label="洞口名稱"
-              onChange={(e) => updateOpening(o.id, { name: e.target.value })}
-            />
-            <select
-              className="select"
-              style={{ width: 'auto', minHeight: 40, padding: '6px 10px', fontSize: 14 }}
-              aria-label="所屬牆面"
-              value={o.wallId}
-              onChange={(e) => updateOpening(o.id, { wallId: e.target.value })}
-            >
-              <option value="all_walls">全牆通用</option>
-              {room.walls.map((w) => (
-                <option key={w.id} value={w.id}>
-                  僅扣：{w.name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="btn btn-danger btn-sm"
-              onClick={() => removeOpening(o.id)}
-            >
-              刪
-            </button>
+      {room.openings.map((o) => {
+        const wpBandM = o.waterproofBandWidthM ?? DEFAULT_OPENING_WATERPROOF_BAND_M;
+        const singleFrameArea = o.waterproofFrame
+          ? computeSingleOpeningFrameWaterproofSqm(o.widthM, o.heightM, wpBandM, o.count)
+          : 0;
+        return (
+          <div
+            key={o.id}
+            className="card"
+            style={{ padding: 10, background: 'var(--surface-alt)', borderWidth: 1 }}
+          >
+            <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+              <input
+                className="input"
+                style={{ flex: 1, minHeight: 40, padding: '6px 10px', fontSize: 15 }}
+                value={o.name}
+                aria-label="洞口名稱"
+                onChange={(e) => updateOpening(o.id, { name: e.target.value })}
+              />
+              <select
+                className="select"
+                style={{ width: 'auto', minHeight: 40, padding: '6px 10px', fontSize: 14 }}
+                aria-label="所屬牆面"
+                value={o.wallId}
+                onChange={(e) => updateOpening(o.id, { wallId: e.target.value })}
+              >
+                <option value="all_walls">全牆通用</option>
+                {room.walls.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    僅扣：{w.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={() => removeOpening(o.id)}
+              >
+                刪
+              </button>
+            </div>
+            <div className="grid-2">
+              <LengthInput
+                label="寬"
+                meters={o.widthM}
+                unit={unit}
+                onChangeMeters={(val) => updateOpening(o.id, { widthM: val })}
+              />
+              <LengthInput
+                label="高"
+                meters={o.heightM}
+                unit={unit}
+                onChangeMeters={(val) => updateOpening(o.id, { heightM: val })}
+              />
+              <LengthInput
+                label="離地高（防水用）"
+                meters={o.sillHeightM}
+                unit={unit}
+                onChangeMeters={(val) => updateOpening(o.id, { sillHeightM: val })}
+              />
+              <NumericInput
+                label="數量"
+                value={o.count}
+                unitLabel="處"
+                onChange={(val) => updateOpening(o.id, { count: Math.max(1, Math.round(val || 1)) })}
+              />
+            </div>
+            <label className="checkbox-row" style={{ marginTop: 4 }}>
+              <input
+                type="checkbox"
+                checked={Boolean(o.waterproofFrame)}
+                onChange={(e) =>
+                  updateOpening(o.id, {
+                    waterproofFrame: e.target.checked,
+                    waterproofBandWidthM:
+                      e.target.checked && o.waterproofBandWidthM === undefined
+                        ? DEFAULT_OPENING_WATERPROOF_BAND_M
+                        : o.waterproofBandWidthM,
+                  })
+                }
+              />
+              <span>需施作窗框四周防水（外牆／對面四邊塗佈，室內面免勾）</span>
+            </label>
+            {o.waterproofFrame && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: 'var(--surface)',
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <LengthInput
+                  label="窗框四周防水塗佈寬度（四邊邊緣）"
+                  meters={wpBandM}
+                  unit={unit}
+                  onChangeMeters={(val) => updateOpening(o.id, { waterproofBandWidthM: val })}
+                />
+                <QuickChips
+                  ariaLabel="窗框防水寬度快選"
+                  options={OPENING_WP_BAND_CHIPS.map((c) => ({
+                    ...c,
+                    active: Math.abs(wpBandM - c.value) < 0.001,
+                  }))}
+                  onSelect={(val) => updateOpening(o.id, { waterproofBandWidthM: val })}
+                />
+                <div className="muted" style={{ fontSize: 13 }}>
+                  單道窗框四周防水面積：<strong>{formatNumber(singleFrameArea, 2)} m²</strong>
+                  （含四邊與四角包覆，共 {o.count} 處；可於下方「防水塗佈」工項一併計料）
+                </div>
+              </div>
+            )}
           </div>
-          <div className="grid-2">
-            <LengthInput
-              label="寬"
-              meters={o.widthM}
-              unit={unit}
-              onChangeMeters={(val) => updateOpening(o.id, { widthM: val })}
-            />
-            <LengthInput
-              label="高"
-              meters={o.heightM}
-              unit={unit}
-              onChangeMeters={(val) => updateOpening(o.id, { heightM: val })}
-            />
-            <LengthInput
-              label="離地高（防水用）"
-              meters={o.sillHeightM}
-              unit={unit}
-              onChangeMeters={(val) => updateOpening(o.id, { sillHeightM: val })}
-            />
-            <NumericInput
-              label="數量"
-              value={o.count}
-              unitLabel="處"
-              onChange={(val) => updateOpening(o.id, { count: Math.max(1, Math.round(val || 1)) })}
-            />
-          </div>
-        </div>
-      ))}
+        );
+      })}
 
       <hr className="divider" />
 
