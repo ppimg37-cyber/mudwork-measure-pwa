@@ -233,11 +233,22 @@ export function ProjectDetailPage({
                   />
                 </div>
                 <div className="chips-row">
-                  {['主浴', '客浴', '廚房', '前陽台', '後陽台', '客廳'].map((preset) => (
+                  {[
+                    '主浴',
+                    '客浴',
+                    '廚房',
+                    '前陽台',
+                    '後陽台',
+                    '客廳',
+                    '主臥',
+                    '客房',
+                    '儲藏室',
+                    '走道',
+                  ].map((preset) => (
                     <button
                       key={preset}
                       type="button"
-                      className="chip"
+                      className={`chip ${newRoomName === preset ? 'active' : ''}`}
                       onClick={() => setNewRoomName(preset)}
                     >
                       {preset}
