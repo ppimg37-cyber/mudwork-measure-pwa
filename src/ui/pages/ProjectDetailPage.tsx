@@ -155,7 +155,7 @@ export function ProjectDetailPage({
   const [newRoomClearHeightM, setNewRoomClearHeightM] = useState<number>(3.0);
   const [batchRoomNames, setBatchRoomNames] = useState<string[]>([]);
   const [showCopyPanel, setShowCopyPanel] = useState(false);
-  const [copyScope, setCopyScope] = useState<'floor' | 'room'>('floor');
+  const [copySourceFloor, setCopySourceFloor] = useState<string>('');
   const [copyTargetFloors, setCopyTargetFloors] = useState<string[]>(['2F', '3F']);
   const [copyOverrideHeightM, setCopyOverrideHeightM] = useState<number>(0);
   const [deleteRoomTarget, setDeleteRoomTarget] = useState<Room | null>(null);
@@ -229,13 +229,52 @@ export function ProjectDetailPage({
     );
   };
 
+  const floorGroups = (() => {
+    const map = new Map<string, Room[]>();
+    for (const r of project.rooms) {
+      const key = r.floorLevel?.trim() || '__UNSET__';
+      const list = map.get(key) ?? [];
+      list.push(r);
+      map.set(key, list);
+    }
+    return Array.from(map.entries()).map(([key, rooms]) => ({
+      key,
+      label: key === '__UNSET__' ? '未指定樓層（視為 1F）' : key,
+      rooms,
+    }));
+  })();
+
+  const effectiveCopySourceKey =
+    floorGroups.some((g) => g.key === copySourceFloor)
+      ? copySourceFloor
+      : (floorGroups[0]?.key ?? '__UNSET__');
+  const selectedSourceGroup =
+    floorGroups.find((g) => g.key === effectiveCopySourceKey) ?? floorGroups[0];
+
+  const openFloorCopyPanel = () => {
+    if (!showCopyPanel) {
+      const preferredKey =
+        activeRoom?.floorLevel?.trim() || floorGroups[0]?.key || '__UNSET__';
+      setCopySourceFloor(preferredKey);
+      const excludeFloor = preferredKey === '__UNSET__' ? '1F' : preferredKey;
+      setCopyTargetFloors(
+        FLOOR_LEVEL_PRESETS.filter(
+          (fl) => fl !== excludeFloor && (fl === '2F' || fl === '3F'),
+        ),
+      );
+      setCopyOverrideHeightM(0);
+      setShowAddRoom(false);
+    }
+    setShowCopyPanel((v) => !v);
+  };
+
   const handleExecuteCopy = () => {
-    if (!activeRoom) return;
-    const sourceFloor = activeRoom.floorLevel?.trim();
-    const sourceRooms =
-      copyScope === 'floor' && sourceFloor
-        ? project.rooms.filter((r) => (r.floorLevel?.trim() ?? '') === sourceFloor)
-        : [activeRoom];
+    if (!selectedSourceGroup || selectedSourceGroup.rooms.length === 0) {
+      onToast('目前沒有可複製的樓層空間');
+      return;
+    }
+    const sourceRooms = selectedSourceGroup.rooms;
+    const isUnsetSource = selectedSourceGroup.key === '__UNSET__';
 
     const targets = copyTargetFloors.filter((f) => f.trim().length > 0);
     if (targets.length === 0) {
@@ -247,12 +286,9 @@ export function ProjectDetailPage({
     const created: Room[] = [];
     for (const targetFloor of targets) {
       for (const src of sourceRooms) {
-        const isSameFloorSingle =
-          copyScope === 'room' && targetFloor === (src.floorLevel?.trim() ?? '');
         created.push(
           cloneRoomWithFreshIds(src, {
             targetFloorLevel: targetFloor,
-            targetName: isSameFloorSingle ? `${src.name}（複製）` : undefined,
             overrideWallHeightM: overrideH,
           }),
         );
@@ -261,14 +297,20 @@ export function ProjectDetailPage({
 
     updateProject(project.id, (prev) => ({
       ...prev,
-      rooms: [...prev.rooms, ...created],
+      rooms: [
+        ...prev.rooms.map((r) =>
+          isUnsetSource && !r.floorLevel?.trim() ? { ...r, floorLevel: '1F' } : r,
+        ),
+        ...created,
+      ],
     }));
     if (created.length > 0) {
       setSelectedRoomId(created[0].id);
     }
     setShowCopyPanel(false);
+    const srcLabel = isUnsetSource ? '1F' : selectedSourceGroup.key;
     onToast(
-      `已複製 ${sourceRooms.length} 個空間至 ${targets.join('、')}（共新增 ${created.length} 個空間，可直接細部修正）`,
+      `已將 ${srcLabel} 整層（${sourceRooms.length} 個空間）複製至 ${targets.join('、')}，共新增 ${created.length} 個空間`,
     );
   };
 
@@ -515,13 +557,111 @@ export function ProjectDetailPage({
                   if (!showAddRoom && activeRoom) {
                     setNewRoomFloor(activeRoom.floorLevel || '1F');
                     setNewRoomClearHeightM(activeRoom.floorClearHeightM || 3.0);
+                    setShowCopyPanel(false);
                   }
                   setShowAddRoom((v) => !v);
                 }}
               >
                 ＋新增空間
               </button>
+              <button
+                type="button"
+                className={`chip ${showCopyPanel ? 'active' : ''}`}
+                style={{ borderStyle: 'dashed' }}
+                onClick={openFloorCopyPanel}
+              >
+                📋 整層複製
+              </button>
             </div>
+
+            {showCopyPanel && (
+              <section className="card" aria-label="整層複製到其他樓層">
+                <div className="card-title-row">
+                  <h3>📋 整層複製（把整層空間、尺寸與工項一次複製到其他樓層）</h3>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => setShowCopyPanel(false)}
+                  >
+                    關閉
+                  </button>
+                </div>
+
+                <div className="field">
+                  <label>① 選擇要複製的來源樓層</label>
+                  <div className="chips-row">
+                    {floorGroups.map((g) => (
+                      <button
+                        key={g.key}
+                        type="button"
+                        className={`chip ${effectiveCopySourceKey === g.key ? 'active' : ''}`}
+                        onClick={() => {
+                          setCopySourceFloor(g.key);
+                          const exclude = g.key === '__UNSET__' ? '1F' : g.key;
+                          setCopyTargetFloors((prev) => prev.filter((fl) => fl !== exclude));
+                        }}
+                      >
+                        {g.label}（{g.rooms.length} 間）
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {selectedSourceGroup && (
+                  <div className="alert-info" style={{ fontSize: 13 }}>
+                    將整層複製以下 <strong>{selectedSourceGroup.rooms.length} 個空間</strong>
+                    （含所有牆面、地坪、洞口、窗框防水、天花板高度與全部工項）：
+                    <br />
+                    {selectedSourceGroup.rooms.map((r) => r.name).join('、')}
+                  </div>
+                )}
+
+                <div className="field">
+                  <label>② 選擇目標樓層（可同時多選，例如 2F＋3F）</label>
+                  <div className="chips-row">
+                    {FLOOR_LEVEL_PRESETS.map((fl) => (
+                      <button
+                        key={fl}
+                        type="button"
+                        className={`chip ${copyTargetFloors.includes(fl) ? 'active' : ''}`}
+                        onClick={() => toggleCopyTargetFloor(fl)}
+                      >
+                        {copyTargetFloors.includes(fl) ? '✓ ' : ''}
+                        {fl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <LengthInput
+                  label="③ 目標樓層淨高（選填：填 0 代表沿用原牆高與淨高）"
+                  meters={copyOverrideHeightM}
+                  unit={project.defaultUnit}
+                  onChangeMeters={setCopyOverrideHeightM}
+                />
+                <QuickChips
+                  ariaLabel="目標樓層淨高快選"
+                  options={[
+                    { label: '沿用原高度', value: 0, active: copyOverrideHeightM === 0 },
+                    ...FLOOR_CLEAR_HEIGHT_CHIPS.map((c) => ({
+                      ...c,
+                      active: Math.abs(copyOverrideHeightM - c.value) < 0.001,
+                    })),
+                  ]}
+                  onSelect={setCopyOverrideHeightM}
+                />
+
+                <button
+                  type="button"
+                  className="btn btn-primary btn-block"
+                  onClick={handleExecuteCopy}
+                >
+                  {copyTargetFloors.length > 0 && selectedSourceGroup
+                    ? `整層複製至 ${copyTargetFloors.join('、')}（共新增 ${selectedSourceGroup.rooms.length * copyTargetFloors.length} 個空間）`
+                    : '請先選擇目標樓層'}
+                </button>
+              </section>
+            )}
 
             {showAddRoom && (
               <form className="card" onSubmit={handleAddRoom}>
@@ -735,26 +875,6 @@ export function ProjectDetailPage({
                         }
                       />
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      style={{ minHeight: 42 }}
-                      onClick={() => {
-                        if (!showCopyPanel) {
-                          const curFl = activeRoom.floorLevel?.trim();
-                          setCopyScope(curFl ? 'floor' : 'room');
-                          setCopyTargetFloors(
-                            FLOOR_LEVEL_PRESETS.filter(
-                              (fl) => fl !== curFl && (fl === '2F' || fl === '3F'),
-                            ),
-                          );
-                          setCopyOverrideHeightM(0);
-                        }
-                        setShowCopyPanel((v) => !v);
-                      }}
-                    >
-                      📋 複製到其他樓層
-                    </button>
                     {project.rooms.length > 1 && (
                       <button
                         type="button"
@@ -766,88 +886,6 @@ export function ProjectDetailPage({
                       </button>
                     )}
                   </div>
-
-                  {showCopyPanel && (
-                    <div
-                      className="card"
-                      style={{
-                        background: 'var(--surface-alt)',
-                        borderStyle: 'dashed',
-                        borderWidth: 1,
-                      }}
-                    >
-                      <div className="card-title-row">
-                        <h3>📋 複製尺寸、洞口與全部工項到其他樓層</h3>
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          onClick={() => setShowCopyPanel(false)}
-                        >
-                          關閉
-                        </button>
-                      </div>
-
-                      <div className="field">
-                        <label>① 複製範圍</label>
-                        <QuickChips
-                          ariaLabel="複製範圍"
-                          options={[
-                            {
-                              label: activeRoom.floorLevel
-                                ? `整層複製（${activeRoom.floorLevel} 全部 ${project.rooms.filter((r) => (r.floorLevel?.trim() ?? '') === activeRoom.floorLevel?.trim()).length} 個空間）`
-                                : '整層複製（請先在上方指定樓層）',
-                              value: 'floor' as const,
-                              active: copyScope === 'floor',
-                            },
-                            {
-                              label: `僅複製目前空間（${activeRoom.name}）`,
-                              value: 'room' as const,
-                              active: copyScope === 'room',
-                            },
-                          ]}
-                          onSelect={(val) => {
-                            if (val === 'floor' && !activeRoom.floorLevel) {
-                              onToast('請先在上方為此空間設定所屬樓層（例如 1F）');
-                              return;
-                            }
-                            setCopyScope(val);
-                          }}
-                        />
-                      </div>
-
-                      <div className="field">
-                        <label>② 選擇目標樓層（可同時多選，例如 2F＋3F）</label>
-                        <div className="chips-row">
-                          {FLOOR_LEVEL_PRESETS.map((fl) => (
-                            <button
-                              key={fl}
-                              type="button"
-                              className={`chip ${copyTargetFloors.includes(fl) ? 'active' : ''}`}
-                              onClick={() => toggleCopyTargetFloor(fl)}
-                            >
-                              {copyTargetFloors.includes(fl) ? '✓ ' : ''}
-                              {fl}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <LengthInput
-                        label="目標樓層淨高（選填：填 0 代表沿用原牆高與淨高）"
-                        meters={copyOverrideHeightM}
-                        unit={project.defaultUnit}
-                        onChangeMeters={setCopyOverrideHeightM}
-                      />
-
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-block"
-                        onClick={handleExecuteCopy}
-                      >
-                        確認複製到 {copyTargetFloors.join('、') || '（請先選目標樓層）'}
-                      </button>
-                    </div>
-                  )}
                 </section>
 
                 <RoomEditorSection
