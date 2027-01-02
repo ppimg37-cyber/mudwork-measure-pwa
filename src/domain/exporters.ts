@@ -6,7 +6,9 @@ const SEP_LINE = '━━━━━━━━━━';
 
 function formatAggLine(item: ProjectSummary['aggregatedMaterials'][number]): string {
   const qtyStr =
-    item.unit === 'm³' ? formatNumber(item.orderQty, 1) : formatNumber(item.orderQty, 0);
+    item.unit === 'm³' || item.unit === 'm'
+      ? formatNumber(item.orderQty, 1)
+      : formatNumber(item.orderQty, 0);
   const extra = item.secondaryText ? `（${item.secondaryText.replace(/^實際\s*/, '實算 ')}）` : '';
   const conflict = item.hasBoxConflict ? ' ⚠️每箱片數不一致' : '';
   return `・${item.name}：${qtyStr} ${item.unit}${extra}${conflict}`;
@@ -88,7 +90,9 @@ export function formatLineDetailedReport(project: Project, summary: ProjectSumma
         }
         for (const m of item.materials) {
           const disp =
-            m.unit === 'm³' ? formatNumber(m.displayQty, 1) : formatNumber(m.displayQty, 0);
+            m.unit === 'm³' || m.unit === 'm'
+              ? formatNumber(m.displayQty, 1)
+              : formatNumber(m.displayQty, 0);
           const rawStr = formatNumber(m.rawQty, 2);
           const hintMatch = m.formulaNote.match(/（(約\s*[^）]+|[^）]*箱[^）]*)）/);
           const extraHint = hintMatch ? `，${hintMatch[1]}` : '';

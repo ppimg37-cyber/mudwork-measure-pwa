@@ -21,6 +21,7 @@ interface RoomEditorSectionProps {
   room: Room;
   unit: Unit;
   onChangeRoom: (updater: (prev: Room) => Room) => void;
+  onEnsureWindowWaterproof?: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -63,6 +64,7 @@ export function RoomEditorSection({
   room,
   unit,
   onChangeRoom,
+  onEnsureWindowWaterproof,
   onToast,
 }: RoomEditorSectionProps) {
   const [showRectBuilder, setShowRectBuilder] = useState(
@@ -564,15 +566,19 @@ export function RoomEditorSection({
               <input
                 type="checkbox"
                 checked={Boolean(o.waterproofFrame)}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const checked = e.target.checked;
                   updateOpening(o.id, {
-                    waterproofFrame: e.target.checked,
+                    waterproofFrame: checked,
                     waterproofBandWidthM:
-                      e.target.checked && o.waterproofBandWidthM === undefined
+                      checked && o.waterproofBandWidthM === undefined
                         ? DEFAULT_OPENING_WATERPROOF_BAND_M
                         : o.waterproofBandWidthM,
-                  })
-                }
+                  });
+                  if (checked) {
+                    onEnsureWindowWaterproof?.();
+                  }
+                }}
               />
               <span>需施作窗框四周防水（外牆／對面四邊塗佈，室內面免勾）</span>
             </label>

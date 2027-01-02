@@ -30,7 +30,7 @@ export function WorkItemCard({
 
   const primaryMaterial = result.materials[0];
   const primaryDisplay = primaryMaterial
-    ? `${primaryMaterial.unit === 'm³' ? formatNumber(primaryMaterial.displayQty, 1) : formatNumber(primaryMaterial.displayQty, 0)} ${primaryMaterial.unit}`
+    ? `${primaryMaterial.unit === 'm³' || primaryMaterial.unit === 'm' ? formatNumber(primaryMaterial.displayQty, 1) : formatNumber(primaryMaterial.displayQty, 0)} ${primaryMaterial.unit}`
     : '-';
 
   return (
@@ -88,7 +88,7 @@ export function WorkItemCard({
       <div className="row-wrap">
         {result.materials.map((m) => (
           <span key={m.aggregationKey + m.name} className="alert-info" style={{ padding: '4px 8px' }}>
-            <strong>{m.name}</strong>：實際 {formatNumber(m.rawQty, 2)}（單區 {m.unit === 'm³' ? formatNumber(m.displayQty, 1) : formatNumber(m.displayQty, 0)} {m.unit}）
+            <strong>{m.name}</strong>：實際 {formatNumber(m.rawQty, 2)}（單區 {m.unit === 'm³' || m.unit === 'm' ? formatNumber(m.displayQty, 1) : formatNumber(m.displayQty, 0)} {m.unit}）
           </span>
         ))}
       </div>

@@ -286,6 +286,32 @@ export function ProjectDetailPage({
     }));
   };
 
+  const handleEnsureWindowWaterproof = () => {
+    if (!activeRoom) return;
+    const existing = activeRoom.workItems.find((wi) => wi.type === 'window_waterproof');
+    if (existing) {
+      if (!existing.enabled) {
+        updateActiveRoom((prev) => ({
+          ...prev,
+          workItems: prev.workItems.map((wi) =>
+            wi.id === existing.id ? { ...wi, enabled: true } : wi,
+          ),
+        }));
+        onToast('已自動啟用「窗框防水」工項計料');
+      }
+      return;
+    }
+    const item = createWorkItemWithSnapshot('window_waterproof');
+    updateActiveRoom((prev) => {
+      if (prev.workItems.some((wi) => wi.type === 'window_waterproof')) return prev;
+      return {
+        ...prev,
+        workItems: [...prev.workItems, item],
+      };
+    });
+    onToast('已自動加入「窗框防水」工項計算崁縫總長與防水材料');
+  };
+
   const toggleUnit = () => {
     const nextUnit: Unit = project.defaultUnit === 'cm' ? 'm' : 'cm';
     updateProject(project.id, (prev) => ({ ...prev, defaultUnit: nextUnit }));
@@ -442,6 +468,7 @@ export function ProjectDetailPage({
                   room={activeRoom}
                   unit={project.defaultUnit}
                   onChangeRoom={updateActiveRoom}
+                  onEnsureWindowWaterproof={handleEnsureWindowWaterproof}
                   onToast={onToast}
                 />
 

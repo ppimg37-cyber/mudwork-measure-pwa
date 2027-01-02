@@ -63,7 +63,7 @@ export function SummaryTab({ project, onToast }: SummaryTabProps) {
           {summary.aggregatedMaterials.map((mat) => {
             const isOpen = expandedKeys.has(mat.key);
             const qtyDisplay =
-              mat.unit === 'm³'
+              mat.unit === 'm³' || mat.unit === 'm'
                 ? formatNumber(mat.orderQty, 1)
                 : formatNumber(mat.orderQty, 0);
             return (
