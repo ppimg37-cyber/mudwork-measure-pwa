@@ -95,7 +95,7 @@ function WallSelector({
             className={`chip ${!isAll && currentSet.has(w.id) ? 'active' : ''}`}
             onClick={() => toggleWall(w.id)}
           >
-            {w.name}
+            {w.name} ({w.structure === 'drywall' ? '輕隔間' : 'RC'})
           </button>
         ))}
       </div>
@@ -1586,19 +1586,31 @@ export function WorkItemParamsForm({
         const hasCeiling = Boolean(room.ceilingHeightM && room.ceilingHeightM > 0);
         const unitLabel = unit === 'cm' ? 'cm' : 'm';
 
+        const selectedWalls =
+          p.selectedWallIds === 'all'
+            ? room.walls
+            : room.walls.filter((w) => p.selectedWallIds.includes(w.id));
+        const autoRcCount = selectedWalls.filter((w) => w.structure !== 'drywall').length;
+        const autoDrywallCount = selectedWalls.filter((w) => w.structure === 'drywall').length;
+        const showRcControls =
+          p.wallStructure === 'rc' || (p.wallStructure === 'auto' && autoRcCount > 0);
+        const showDrywallControls =
+          p.wallStructure === 'drywall' || (p.wallStructure === 'auto' && autoDrywallCount > 0);
+
         const applyModeOrStructure = (
           nextMode: WallFinishMode,
           nextStruct: WallStructureType,
         ) => {
-          const isRc = nextStruct === 'rc';
+          const nextHasRc = nextStruct === 'rc' || nextStruct === 'auto';
+          const nextHasDrywall = nextStruct === 'drywall' || nextStruct === 'auto';
           const nextHasPaint = nextMode === 'paint_full' || nextMode === 'tile_and_paint';
           const nextHasTile = nextMode === 'tile_full' || nextMode === 'tile_and_paint';
           update({
             finishMode: nextMode,
             wallStructure: nextStruct,
-            includePlaster: isRc,
-            includeSkimCoat: isRc && nextHasPaint,
-            includeAbGlue: !isRc && nextHasPaint,
+            includePlaster: nextHasRc,
+            includeSkimCoat: nextHasRc && nextHasPaint,
+            includeAbGlue: nextHasDrywall && nextHasPaint,
             includePutty: nextHasPaint,
             includePaint: nextHasPaint,
             includeTile: nextHasTile,
@@ -1672,23 +1684,35 @@ export function WorkItemParamsForm({
             )}
 
             <div className="field">
-              <label>② 牆面結構類型（自動套用對應工序）</label>
+              <label>② 牆面結構類型（可依上方各牆材質自動分流 RC／輕隔間）</label>
               <QuickChips
                 ariaLabel="牆面結構類型"
                 options={[
                   {
-                    label: 'RC 結構牆面',
+                    label: '依各牆設定（自動分流）',
+                    value: 'auto' as WallStructureType,
+                    active: p.wallStructure === 'auto',
+                  },
+                  {
+                    label: '全 RC 結構牆面',
                     value: 'rc' as WallStructureType,
                     active: p.wallStructure === 'rc',
                   },
                   {
-                    label: '輕隔間結構牆面',
+                    label: '全輕隔間結構牆面',
                     value: 'drywall' as WallStructureType,
                     active: p.wallStructure === 'drywall',
                   },
                 ]}
                 onSelect={(struct) => applyModeOrStructure(p.finishMode, struct)}
               />
+              {p.wallStructure === 'auto' && (
+                <div className="muted" style={{ fontSize: 13 }}>
+                  目前選取：<strong>{autoRcCount} 面 RC 牆</strong>＋
+                  <strong>{autoDrywallCount} 面輕隔間牆</strong>
+                  （RC 牆算打底／粉光／防水，輕隔間牆算 AB 膠，油漆與批土自動合計）
+                </div>
+              )}
             </div>
 
             <div
@@ -1703,7 +1727,7 @@ export function WorkItemParamsForm({
             >
               <strong>③ 依施工順序勾選工序</strong>
 
-              {p.wallStructure === 'rc' && (
+              {showRcControls && (
                 <>
                   <label className="checkbox-row">
                     <input
@@ -1787,7 +1811,7 @@ export function WorkItemParamsForm({
                 </>
               )}
 
-              {p.wallStructure === 'drywall' && hasPaint && (
+              {showDrywallControls && hasPaint && (
                 <>
                   <label className="checkbox-row">
                     <input
@@ -1795,7 +1819,7 @@ export function WorkItemParamsForm({
                       checked={p.includeAbGlue}
                       onChange={(e) => update({ includeAbGlue: e.target.checked })}
                     />
-                    <span>AB 膠（每 {p.abGlueJointSpacingCm} cm 一條立縫）</span>
+                    <span>AB 膠（輕隔間專用，每 {p.abGlueJointSpacingCm} cm 一條立縫）</span>
                   </label>
                   {p.includeAbGlue && (
                     <div className="grid-2" style={{ paddingLeft: 20 }}>
@@ -1816,7 +1840,7 @@ export function WorkItemParamsForm({
                 </>
               )}
 
-              {p.wallStructure === 'rc' && (
+              {showRcControls && (
                 <>
                   <label className="checkbox-row">
                     <input

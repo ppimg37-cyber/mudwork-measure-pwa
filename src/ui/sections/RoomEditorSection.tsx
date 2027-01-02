@@ -472,6 +472,18 @@ export function RoomEditorSection({
                 aria-label="牆面名稱"
                 onChange={(e) => updateWall(w.id, { name: e.target.value })}
               />
+              <select
+                className="select"
+                style={{ width: 'auto', minHeight: 40, padding: '6px 10px', fontSize: 14 }}
+                aria-label="牆面材質"
+                value={w.structure ?? 'rc'}
+                onChange={(e) =>
+                  updateWall(w.id, { structure: e.target.value as 'rc' | 'drywall' })
+                }
+              >
+                <option value="rc">RC 牆</option>
+                <option value="drywall">輕隔間</option>
+              </select>
               <button
                 type="button"
                 className="btn btn-danger btn-sm"

@@ -843,4 +843,61 @@ describe('five masonry calculators', () => {
     // Wall 4.0 * 2.6 = 10.4 m2 (no beams)
     expect(withCeilingWf.netAreaSqm).toBeCloseTo(10.4, 4);
   });
+
+  it('auto-splits mixed RC walls (3) and drywall wall (1) within one wall_finish work item', () => {
+    const mixedRoom: Room = {
+      id: 'r-mixed',
+      name: '次臥',
+      note: '',
+      walls: [
+        { id: 'w1', name: 'A牆', lengthM: 4.0, heightM: 2.5, structure: 'rc' }, // 10 m2
+        { id: 'w2', name: 'B牆', lengthM: 3.0, heightM: 2.5, structure: 'rc' }, // 7.5 m2
+        { id: 'w3', name: 'C牆', lengthM: 4.0, heightM: 2.5, structure: 'rc' }, // 10 m2 -> RC total = 27.5 m2
+        { id: 'w4', name: 'D牆', lengthM: 3.6, heightM: 2.5, structure: 'drywall' }, // 9 m2 -> drywall total = 9 m2; 3.6/1.2 = 3 joints * 2.5m = 7.5m
+      ],
+      floors: [{ id: 'f1', name: '地坪', lengthM: 4.0, widthM: 3.6 }],
+      openings: [],
+      workItems: [],
+    };
+
+    const wfBase = createDefaultWorkItemParams('wall_finish', DEFAULT_GLOBAL_PRESETS);
+    if (wfBase.type !== 'wall_finish') throw new Error('expected wall_finish');
+
+    const res = calculateWorkItem(
+      mixedRoom,
+      {
+        id: 'wi-mixed',
+        type: 'wall_finish',
+        enabled: true,
+        params: {
+          ...wfBase,
+          finishMode: 'paint_full',
+          wallStructure: 'auto',
+          includePlaster: true,
+          plasterThicknessCm: 1.5,
+          plasterWasteRate: 0.05,
+          includeSkimCoat: false,
+          includeAbGlue: true,
+          abGlueJointSpacingCm: 120,
+          abGlueCoverageMPerSet: 30,
+          abGlueWasteRate: 0.05,
+          includePutty: true,
+          includePaint: true,
+        },
+      },
+      'cm',
+    );
+
+    // Total paint/putty area = 27.5 + 9 = 36.5 m2
+    expect(res.netAreaSqm).toBeCloseTo(36.5, 4);
+    expect(res.title).toContain('RC＋輕隔間');
+    // RC plaster only on 27.5 m2 (NOT 36.5 m2!)
+    expect(res.volumeM3).toBeCloseTo(27.5 * 0.015 * 1.05, 5);
+    // Drywall AB glue only on w4 (7.5m * 1.05 / 30)
+    const abMat = res.materials.find((m) => m.name.includes('AB膠'));
+    expect(abMat?.rawQty).toBeCloseTo((7.5 * 1.05) / 30, 5);
+    // Putty covers all 36.5 m2
+    const puttyMat = res.materials.find((m) => m.name.includes('批土'));
+    expect(puttyMat?.rawQty).toBeCloseTo(36.5 / 25, 4);
+  });
 });

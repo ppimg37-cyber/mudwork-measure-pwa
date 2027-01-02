@@ -60,6 +60,8 @@ export interface WallSurface {
   lengthM: number;
   /** Height in meters */
   heightM: number;
+  /** Wall construction material: RC (default) or drywall (輕隔間) */
+  structure?: 'rc' | 'drywall';
 }
 
 export interface FloorSurface {
@@ -290,7 +292,7 @@ export interface PaintParams {
 }
 
 export type WallFinishMode = 'paint_full' | 'tile_full' | 'tile_and_paint';
-export type WallStructureType = 'rc' | 'drywall';
+export type WallStructureType = 'auto' | 'rc' | 'drywall';
 export type WaterproofMaterialKind = 'elastic_cement' | 'pu';
 export type WallWaterproofHeightMode = '180cm' | 'ceiling' | 'full' | 'custom';
 export type FloorBedMethod = 'hard' | 'soft';

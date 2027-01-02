@@ -84,14 +84,40 @@ export function calculateWallFinish(
     );
   }
 
+  const selectedWalls =
+    p.selectedWallIds === 'all'
+      ? room.walls
+      : room.walls.filter((w) => p.selectedWallIds.includes(w.id));
+
+  const rcWalls =
+    p.wallStructure === 'drywall'
+      ? []
+      : p.wallStructure === 'rc'
+        ? selectedWalls
+        : selectedWalls.filter((w) => w.structure !== 'drywall');
+  const drywallWalls =
+    p.wallStructure === 'rc'
+      ? []
+      : p.wallStructure === 'drywall'
+        ? selectedWalls
+        : selectedWalls.filter((w) => w.structure === 'drywall');
+
+  const hasRc = rcWalls.length > 0;
+  const hasDrywall = drywallWalls.length > 0;
+  const isMixed = hasRc && hasDrywall;
+  const rcWallIds: string[] | 'all' = !hasDrywall ? p.selectedWallIds : rcWalls.map((w) => w.id);
+
   const tileAreaSqm = tileGeom?.netAreaSqm ?? 0;
   const wallPaintAreaSqm = paintGeom?.netAreaSqm ?? 0;
   const paintAreaSqm = wallPaintAreaSqm + (paintGeom ? beamAreaSqm : 0);
-  const totalFinishNetSqm = tileAreaSqm + paintAreaSqm + (!paintGeom && p.wallStructure === 'rc' && p.includePlaster ? beamAreaSqm : 0);
+  const totalFinishNetSqm =
+    tileAreaSqm +
+    paintAreaSqm +
+    (!paintGeom && hasRc && p.includePlaster ? beamAreaSqm : 0);
   const totalFinishGrossSqm =
     (tileGeom?.grossAreaSqm ?? 0) +
     (paintGeom?.grossAreaSqm ?? 0) +
-    (paintGeom || (p.wallStructure === 'rc' && p.includePlaster) ? beamAreaSqm : 0);
+    (paintGeom || (hasRc && p.includePlaster) ? beamAreaSqm : 0);
   const totalFinishDedSqm = (tileGeom?.deductionAreaSqm ?? 0) + (paintGeom?.deductionAreaSqm ?? 0);
 
   if (tileGeom?.deductionExceedsGross || paintGeom?.deductionExceedsGross) {
@@ -121,13 +147,13 @@ export function calculateWallFinish(
     formulaParts.push(`無天花板含樑：${beamGeom.formulaText}`);
   }
 
-  // 1. RC 粉刷打底
-  if (p.wallStructure === 'rc' && p.includePlaster) {
+  // 1. RC 粉刷打底（僅針對 RC 牆面＋無天花板樑面）
+  if (hasRc && p.includePlaster) {
     const plasterTop = p.plasterToFullHeight ? 'full' : finishTop;
     const plasterGeom = computeWallBandGeometry(
       room.walls,
       room.openings,
-      p.selectedWallIds,
+      rcWallIds,
       0,
       plasterTop,
       unit,
@@ -198,13 +224,33 @@ export function calculateWallFinish(
     }
   }
 
-  // 2. RC 粉光（油漆段）
-  if (p.wallStructure === 'rc' && p.includeSkimCoat && paintGeom && paintAreaSqm > 0) {
+  // 2. RC 粉光（油漆段，僅針對 RC 牆面＋無天花板樑面）
+  const rcSkimBaseSqm = (() => {
+    if (!hasRc || !paintGeom) return 0;
+    if (!hasDrywall) return paintAreaSqm;
+    const bandBottom =
+      p.finishMode === 'tile_and_paint'
+        ? hasCeilingCap
+          ? Math.min(safePositive(p.tileHeightM), finishTop)
+          : safePositive(p.tileHeightM)
+        : 0;
+    const rcPaintGeom = computeWallBandGeometry(
+      room.walls,
+      room.openings,
+      rcWallIds,
+      bandBottom,
+      finishTop,
+      unit,
+    );
+    return rcPaintGeom.netAreaSqm + beamAreaSqm;
+  })();
+
+  if (hasRc && p.includeSkimCoat && paintGeom && rcSkimBaseSqm > 0) {
     const skimThickCm = safePositive(p.skimCoatThicknessCm);
     const waste = safeNonNegative(p.plasterWasteRate);
     if (skimThickCm <= 0) warnings.push('粉光厚度必須大於 0 cm。');
 
-    const areaCm = paintAreaSqm * skimThickCm;
+    const areaCm = rcSkimBaseSqm * skimThickCm;
     const skimVol = (areaCm / 100) * (1 + waste);
     totalMortarVolumeM3 += skimVol;
     stepTags.push('粉光');
@@ -223,7 +269,7 @@ export function calculateWallFinish(
         displayQty: roundByStrategy(rawBags, 'ceil_int'),
         unit: '包',
         rounding: 'ceil_int',
-        formulaNote: `牆面粉光 ${formatNumber(paintAreaSqm, 2)} m² × ${formatNumber(skimThickCm, 2)}cm`,
+        formulaNote: `RC牆面粉光 ${formatNumber(rcSkimBaseSqm, 2)} m² × ${formatNumber(skimThickCm, 2)}cm`,
       });
     } else {
       const ratio = DEFAULT_GLOBAL_PRESETS.plaster.mixRatios['1:2'];
@@ -243,7 +289,7 @@ export function calculateWallFinish(
           displayQty: roundByStrategy(rawCement, 'ceil_int'),
           unit: '包',
           rounding: 'ceil_int',
-          formulaNote: `牆面粉光 ${formatNumber(skimVol, 3)} m³ (1:2) × ${ratio.cementBags} 包/m³`,
+          formulaNote: `RC牆面粉光 ${formatNumber(skimVol, 3)} m³ (1:2) × ${ratio.cementBags} 包/m³`,
         },
         {
           aggregationKey: '水泥砂漿|沙子|散裝|m³',
@@ -254,29 +300,24 @@ export function calculateWallFinish(
           displayQty: roundByStrategy(rawSand, 'ceil_0_1'),
           unit: 'm³',
           rounding: 'ceil_0_1',
-          formulaNote: `牆面粉光 ${formatNumber(skimVol, 3)} m³ × ${ratio.sandM3}（約 ${approxSandBags} 袋）`,
+          formulaNote: `RC牆面粉光 ${formatNumber(skimVol, 3)} m³ × ${ratio.sandM3}（約 ${approxSandBags} 袋）`,
         },
       );
     }
   }
 
-  // 3. 輕隔間 AB 膠（每 120cm 一條立縫）
-  if (p.wallStructure === 'drywall' && p.includeAbGlue && paintGeom && paintAreaSqm > 0) {
+  // 3. 輕隔間 AB 膠（僅針對輕隔間牆面，每 120cm 一條立縫）
+  if (hasDrywall && p.includeAbGlue && paintGeom && paintAreaSqm > 0) {
     const spacingCm = safePositive(p.abGlueJointSpacingCm) || 120;
     const spacingM = spacingCm / 100;
     const covMPerSet = safePositive(p.abGlueCoverageMPerSet) || 30;
     const abWaste = safeNonNegative(p.abGlueWasteRate);
 
-    const selectedWalls =
-      p.selectedWallIds === 'all'
-        ? room.walls
-        : room.walls.filter((w) => p.selectedWallIds.includes(w.id));
-
     const bandBottom = p.finishMode === 'tile_and_paint' ? safePositive(p.tileHeightM) : 0;
     let totalSeamLengthM = 0;
     let totalSeamCount = 0;
 
-    for (const w of selectedWalls) {
+    for (const w of drywallWalls) {
       const l = safePositive(w.lengthM);
       const h = safePositive(w.heightM);
       const top = finishTop === 'full' ? h : Math.min(h, finishTop);
@@ -289,7 +330,7 @@ export function calculateWallFinish(
     const rawSets = (totalSeamLengthM * (1 + abWaste)) / covMPerSet;
     stepTags.push('AB膠');
     formulaParts.push(
-      `輕隔間立縫（每 ${formatNumber(spacingCm, 0)}cm 一條，約 ${formatNumber(totalSeamCount, 1)} 條）總長 ${formatNumber(totalSeamLengthM, 2)} m`,
+      `輕隔間立縫（${drywallWalls.length}面牆，每 ${formatNumber(spacingCm, 0)}cm 一條，約 ${formatNumber(totalSeamCount, 1)} 條）總長 ${formatNumber(totalSeamLengthM, 2)} m`,
     );
 
     materials.push({
@@ -305,8 +346,8 @@ export function calculateWallFinish(
     });
   }
 
-  // 4. 選配牆面防水
-  if (p.includeWaterproof) {
+  // 4. 選配牆面防水（針對 RC 牆面）
+  if (hasRc && p.includeWaterproof) {
     let wpRise: number | 'full' = 1.8;
     if (p.waterproofHeightMode === '180cm') {
       wpRise = 1.8;
@@ -321,7 +362,7 @@ export function calculateWallFinish(
     const wpGeom = computeWaterproofWallRiseGeometry(
       room.walls,
       room.openings,
-      p.selectedWallIds,
+      rcWallIds,
       wpRise,
       unit,
     );
@@ -495,7 +536,7 @@ export function calculateWallFinish(
     }
   }
 
-  const structLabel = p.wallStructure === 'drywall' ? '輕隔間' : 'RC';
+  const structLabel = isMixed ? 'RC＋輕隔間' : hasDrywall && !hasRc ? '輕隔間' : 'RC';
   const modeLabel =
     p.finishMode === 'paint_full'
       ? '整面油漆'

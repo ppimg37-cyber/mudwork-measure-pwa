@@ -351,17 +351,21 @@ export function ProjectDetailPage({
 
     if (type === 'wall_finish' && item.params.type === 'wall_finish') {
       const mode = wallFinishMode ?? 'paint_full';
-      const structure = wallStructure ?? 'rc';
-      const isRc = structure === 'rc';
+      const roomHasDrywall = activeRoom.walls.some((w) => w.structure === 'drywall');
+      const roomHasRc = activeRoom.walls.some((w) => w.structure !== 'drywall');
+      const structure =
+        roomHasDrywall && roomHasRc ? 'auto' : (wallStructure ?? 'auto');
+      const hasRc = structure === 'rc' || structure === 'auto';
+      const hasDrywall = structure === 'drywall' || structure === 'auto';
       const hasPaint = mode === 'paint_full' || mode === 'tile_and_paint';
       const hasTile = mode === 'tile_full' || mode === 'tile_and_paint';
       item.params = {
         ...item.params,
         finishMode: mode,
         wallStructure: structure,
-        includePlaster: isRc,
-        includeSkimCoat: isRc && hasPaint,
-        includeAbGlue: !isRc && hasPaint,
+        includePlaster: hasRc,
+        includeSkimCoat: hasRc && hasPaint,
+        includeAbGlue: hasDrywall && hasPaint,
         includeWaterproof: false,
         includePutty: hasPaint,
         includePaint: hasPaint,
