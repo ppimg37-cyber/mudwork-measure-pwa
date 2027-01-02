@@ -50,14 +50,24 @@ export function WorkItemCard({
           />
           <span style={{ fontSize: 17 }}>{result.title}</span>
         </label>
-        <button
-          type="button"
-          className="btn btn-outline btn-sm"
-          onClick={() => setExpanded((v) => !v)}
-          aria-expanded={expanded}
-        >
-          {expanded ? '收合參數' : '計算式／調整'}
-        </button>
+        <div className="row-wrap" style={{ gap: 6, flexShrink: 0 }}>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+          >
+            {expanded ? '收合參數' : '計算式／調整'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger btn-sm"
+            onClick={onDelete}
+            aria-label={`刪除${result.title}`}
+          >
+            刪除
+          </button>
+        </div>
       </div>
 
       {/* Compact live metrics */}
