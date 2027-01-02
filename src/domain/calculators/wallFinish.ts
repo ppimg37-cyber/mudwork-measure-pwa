@@ -381,6 +381,7 @@ export function calculateWallFinish(
       displayQty: roundByStrategy(rawBuckets, 'ceil_int'),
       unit: '桶',
       rounding: 'ceil_int',
+      areaSqm: wpGeom.netAreaSqm,
       formulaNote: `牆面防水(${wpHeightLabel}) ${formatNumber(wpGeom.netAreaSqm, 2)} m² × ${coats} 道 × (1 + ${formatNumber(wpWaste * 100, 1)}%) ÷ ${formatNumber(wpCov, 1)} m²/桶`,
     });
   }

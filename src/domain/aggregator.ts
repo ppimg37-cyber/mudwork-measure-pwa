@@ -4,6 +4,7 @@ import {
   computeFloorGeometry,
   computeWallGeometry,
   formatNumber,
+  toPing,
 } from './geometry';
 import type {
   AggregatedMaterial,
@@ -23,6 +24,7 @@ interface GeneralBucket {
   unit: string;
   rounding: MaterialLine['rounding'];
   totalRawQty: number;
+  totalAreaSqm: number;
   sources: MaterialSourceBreakdown[];
 }
 
@@ -69,6 +71,7 @@ export function summarizeProject(project: Project): ProjectSummary {
           workItemTitle: res.title,
           rawQty: line.rawQty,
           unit: line.unit,
+          areaSqm: line.areaSqm,
           formulaNote: line.formulaNote,
         };
 
@@ -80,6 +83,7 @@ export function summarizeProject(project: Project): ProjectSummary {
           const existing = generalMap.get(line.aggregationKey);
           if (existing) {
             existing.totalRawQty += line.rawQty;
+            existing.totalAreaSqm += line.areaSqm ?? 0;
             existing.sources.push(source);
           } else {
             generalMap.set(line.aggregationKey, {
@@ -90,6 +94,7 @@ export function summarizeProject(project: Project): ProjectSummary {
               unit: line.unit,
               rounding: line.rounding,
               totalRawQty: line.rawQty,
+              totalAreaSqm: line.areaSqm ?? 0,
               sources: [source],
             });
           }
@@ -199,10 +204,15 @@ export function summarizeProject(project: Project): ProjectSummary {
   // Process general materials
   for (const bucket of generalMap.values()) {
     const orderQty = roundByStrategy(bucket.totalRawQty, bucket.rounding);
-    const secondaryText =
+    const baseSecondary =
       bucket.unit === 'm³'
         ? `實際 ${formatNumber(bucket.totalRawQty, 3)} m³`
         : `實際 ${formatNumber(bucket.totalRawQty, 2)} ${bucket.unit}`;
+    const areaSuffix =
+      bucket.category === '防水材' && bucket.totalAreaSqm > 0
+        ? `，防水面積 ${formatNumber(bucket.totalAreaSqm, 2)} m²（${formatNumber(toPing(bucket.totalAreaSqm), 2)} 坪）`
+        : '';
+    const secondaryText = `${baseSecondary}${areaSuffix}`;
 
     aggregatedMaterials.push({
       key: bucket.key,
@@ -242,6 +252,7 @@ export function aggregateRoomMaterials(roomRes: RoomCalcResult): AggregatedMater
         workItemTitle: res.title,
         rawQty: line.rawQty,
         unit: line.unit,
+        areaSqm: line.areaSqm,
         formulaNote: line.formulaNote,
       };
       if (line.tileMeta) {
@@ -252,6 +263,7 @@ export function aggregateRoomMaterials(roomRes: RoomCalcResult): AggregatedMater
         const existing = generalMap.get(line.aggregationKey);
         if (existing) {
           existing.totalRawQty += line.rawQty;
+          existing.totalAreaSqm += line.areaSqm ?? 0;
           existing.sources.push(source);
         } else {
           generalMap.set(line.aggregationKey, {
@@ -262,6 +274,7 @@ export function aggregateRoomMaterials(roomRes: RoomCalcResult): AggregatedMater
             unit: line.unit,
             rounding: line.rounding,
             totalRawQty: line.rawQty,
+            totalAreaSqm: line.areaSqm ?? 0,
             sources: [source],
           });
         }
@@ -315,10 +328,15 @@ export function aggregateRoomMaterials(roomRes: RoomCalcResult): AggregatedMater
 
   for (const bucket of generalMap.values()) {
     const orderQty = roundByStrategy(bucket.totalRawQty, bucket.rounding);
-    const secondaryText =
+    const baseSecondary =
       bucket.unit === 'm³'
         ? `實際 ${formatNumber(bucket.totalRawQty, 3)} m³`
         : `實際 ${formatNumber(bucket.totalRawQty, 2)} ${bucket.unit}`;
+    const areaSuffix =
+      bucket.category === '防水材' && bucket.totalAreaSqm > 0
+        ? `，防水面積 ${formatNumber(bucket.totalAreaSqm, 2)} m²（${formatNumber(toPing(bucket.totalAreaSqm), 2)} 坪）`
+        : '';
+    const secondaryText = `${baseSecondary}${areaSuffix}`;
     out.push({
       key: bucket.key,
       category: bucket.category,

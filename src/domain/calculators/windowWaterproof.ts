@@ -60,6 +60,7 @@ export function calculateWindowWaterproof(
       displayQty: roundByStrategy(rawBuckets, 'ceil_int'),
       unit: '桶',
       rounding: 'ceil_int',
+      areaSqm: frameGeom.netAreaSqm,
       formulaNote: `崁縫防水 ${formatNumber(frameGeom.netAreaSqm, 2)} m²（4邊總長×塗寬）× ${coats} 道 × (1 + ${formatNumber(wasteRate * 100, 1)}%) ÷ ${formatNumber(coverage, 1)} m²/桶`,
     },
   ];

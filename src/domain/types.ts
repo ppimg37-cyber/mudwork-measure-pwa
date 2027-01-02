@@ -544,6 +544,8 @@ export interface MaterialLine {
   unit: string;
   rounding: RoundingStrategy;
   formulaNote: string;
+  /** Optional single-coat application area in m² (used to display total waterproofing area) */
+  areaSqm?: number;
   tileMeta?: TileMaterialMeta;
 }
 
@@ -585,6 +587,7 @@ export interface MaterialSourceBreakdown {
   workItemTitle: string;
   rawQty: number;
   unit: string;
+  areaSqm?: number;
   formulaNote?: string;
 }
 

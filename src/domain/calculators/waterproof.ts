@@ -88,6 +88,7 @@ export function calculateWaterproof(
       displayQty: roundByStrategy(rawBuckets, 'ceil_int'),
       unit: '桶',
       rounding: 'ceil_int',
+      areaSqm: singleCoatNetSqm,
       formulaNote: `單道 ${formatNumber(singleCoatNetSqm, 2)} m² × ${coats} 道 × (1 + ${formatNumber(wasteRate * 100, 1)}%) ÷ ${formatNumber(coverage, 1)} m²/桶`,
     },
   ];
