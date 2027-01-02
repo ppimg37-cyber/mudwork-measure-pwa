@@ -106,6 +106,9 @@ export function calculateWallFinish(
   const hasDrywall = drywallWalls.length > 0;
   const isMixed = hasRc && hasDrywall;
   const rcWallIds: string[] | 'all' = !hasDrywall ? p.selectedWallIds : rcWalls.map((w) => w.id);
+  const drywallWallIds: string[] | 'all' = !hasRc
+    ? p.selectedWallIds
+    : drywallWalls.map((w) => w.id);
 
   const tileAreaSqm = tileGeom?.netAreaSqm ?? 0;
   const wallPaintAreaSqm = paintGeom?.netAreaSqm ?? 0;
@@ -225,32 +228,47 @@ export function calculateWallFinish(
   }
 
   // 2. RC 粉光（油漆段，僅針對 RC 牆面＋無天花板樑面）
-  const rcSkimBaseSqm = (() => {
+  const paintBandBottom =
+    p.finishMode === 'tile_and_paint'
+      ? hasCeilingCap
+        ? Math.min(safePositive(p.tileHeightM), finishTop)
+        : safePositive(p.tileHeightM)
+      : 0;
+
+  const rcPaintAreaSqm = (() => {
     if (!hasRc || !paintGeom) return 0;
     if (!hasDrywall) return paintAreaSqm;
-    const bandBottom =
-      p.finishMode === 'tile_and_paint'
-        ? hasCeilingCap
-          ? Math.min(safePositive(p.tileHeightM), finishTop)
-          : safePositive(p.tileHeightM)
-        : 0;
     const rcPaintGeom = computeWallBandGeometry(
       room.walls,
       room.openings,
       rcWallIds,
-      bandBottom,
+      paintBandBottom,
       finishTop,
       unit,
     );
     return rcPaintGeom.netAreaSqm + beamAreaSqm;
   })();
 
-  if (hasRc && p.includeSkimCoat && paintGeom && rcSkimBaseSqm > 0) {
+  const drywallPaintAreaSqm = (() => {
+    if (!hasDrywall || !paintGeom) return 0;
+    if (!hasRc) return wallPaintAreaSqm;
+    const dryPaintGeom = computeWallBandGeometry(
+      room.walls,
+      room.openings,
+      drywallWallIds,
+      paintBandBottom,
+      finishTop,
+      unit,
+    );
+    return dryPaintGeom.netAreaSqm;
+  })();
+
+  if (hasRc && p.includeSkimCoat && paintGeom && rcPaintAreaSqm > 0) {
     const skimThickCm = safePositive(p.skimCoatThicknessCm);
     const waste = safeNonNegative(p.plasterWasteRate);
     if (skimThickCm <= 0) warnings.push('粉光厚度必須大於 0 cm。');
 
-    const areaCm = rcSkimBaseSqm * skimThickCm;
+    const areaCm = rcPaintAreaSqm * skimThickCm;
     const skimVol = (areaCm / 100) * (1 + waste);
     totalMortarVolumeM3 += skimVol;
     stepTags.push('粉光');
@@ -269,7 +287,7 @@ export function calculateWallFinish(
         displayQty: roundByStrategy(rawBags, 'ceil_int'),
         unit: '包',
         rounding: 'ceil_int',
-        formulaNote: `RC牆面粉光 ${formatNumber(rcSkimBaseSqm, 2)} m² × ${formatNumber(skimThickCm, 2)}cm`,
+        formulaNote: `RC牆面粉光 ${formatNumber(rcPaintAreaSqm, 2)} m² × ${formatNumber(skimThickCm, 2)}cm`,
       });
     } else {
       const ratio = DEFAULT_GLOBAL_PRESETS.plaster.mixRatios['1:2'];
@@ -306,47 +324,7 @@ export function calculateWallFinish(
     }
   }
 
-  // 3. 輕隔間 AB 膠（僅針對輕隔間牆面，每 120cm 一條立縫）
-  if (hasDrywall && p.includeAbGlue && paintGeom && paintAreaSqm > 0) {
-    const spacingCm = safePositive(p.abGlueJointSpacingCm) || 120;
-    const spacingM = spacingCm / 100;
-    const covMPerSet = safePositive(p.abGlueCoverageMPerSet) || 30;
-    const abWaste = safeNonNegative(p.abGlueWasteRate);
-
-    const bandBottom = p.finishMode === 'tile_and_paint' ? safePositive(p.tileHeightM) : 0;
-    let totalSeamLengthM = 0;
-    let totalSeamCount = 0;
-
-    for (const w of drywallWalls) {
-      const l = safePositive(w.lengthM);
-      const h = safePositive(w.heightM);
-      const top = finishTop === 'full' ? h : Math.min(h, finishTop);
-      const effH = Math.max(0, top - bandBottom);
-      const joints = l / spacingM;
-      totalSeamCount += joints;
-      totalSeamLengthM += joints * effH;
-    }
-
-    const rawSets = (totalSeamLengthM * (1 + abWaste)) / covMPerSet;
-    stepTags.push('AB膠');
-    formulaParts.push(
-      `輕隔間立縫（${drywallWalls.length}面牆，每 ${formatNumber(spacingCm, 0)}cm 一條，約 ${formatNumber(totalSeamCount, 1)} 條）總長 ${formatNumber(totalSeamLengthM, 2)} m`,
-    );
-
-    materials.push({
-      aggregationKey: '油漆輔材|AB膠 (1kg/組)|1kg/組|組',
-      category: '油漆輔材',
-      name: 'AB膠 (1kg/組)',
-      spec: `1kg/組（參考 ${formatNumber(covMPerSet, 0)} m/組）`,
-      rawQty: rawSets,
-      displayQty: roundByStrategy(rawSets, 'ceil_int'),
-      unit: '組',
-      rounding: 'ceil_int',
-      formulaNote: `立縫總長 ${formatNumber(totalSeamLengthM, 2)} m（每 ${formatNumber(spacingCm, 0)}cm 一條）× (1 + ${formatNumber(abWaste * 100, 1)}%) ÷ ${formatNumber(covMPerSet, 0)} m/組`,
-    });
-  }
-
-  // 4. 選配牆面防水（針對 RC 牆面）
+  // 3. 選配牆面防水（針對 RC 牆面）
   if (hasRc && p.includeWaterproof) {
     let wpRise: number | 'full' = 1.8;
     if (p.waterproofHeightMode === '180cm') {
@@ -392,12 +370,13 @@ export function calculateWallFinish(
     });
   }
 
-  // 5. 批土 + 底漆 + 油漆（油漆段）
+  // 4. 批土（RC 批土與輕隔間 AB膠批土分開計算）+ 底漆 + 油漆（油漆段）
   if (paintGeom && paintAreaSqm > 0) {
-    if (p.includePutty) {
-      const puttyCov = safePositive(p.puttyCoverageSqmPerBucket);
-      const rawPutty = puttyCov > 0 ? paintAreaSqm / puttyCov : 0;
-      stepTags.push('批土');
+    const puttyCov = safePositive(p.puttyCoverageSqmPerBucket);
+
+    if (hasRc && p.includePutty && rcPaintAreaSqm > 0) {
+      const rawPutty = puttyCov > 0 ? rcPaintAreaSqm / puttyCov : 0;
+      stepTags.push(isMixed ? 'RC批土' : '批土');
       materials.push({
         aggregationKey: '油漆輔材|批土 (20kg)|20kg/桶|桶',
         category: '油漆輔材',
@@ -407,7 +386,26 @@ export function calculateWallFinish(
         displayQty: roundByStrategy(rawPutty, 'ceil_int'),
         unit: '桶',
         rounding: 'ceil_int',
-        formulaNote: `牆面批土 ${formatNumber(paintAreaSqm, 2)} m² ÷ ${formatNumber(puttyCov, 1)} m²/桶`,
+        formulaNote: `RC牆面批土 ${formatNumber(rcPaintAreaSqm, 2)} m² ÷ ${formatNumber(puttyCov, 1)} m²/桶`,
+      });
+    }
+
+    if (hasDrywall && p.includeAbGlue && drywallPaintAreaSqm > 0) {
+      const rawAbPutty = puttyCov > 0 ? drywallPaintAreaSqm / puttyCov : 0;
+      stepTags.push('AB膠批土');
+      formulaParts.push(
+        `輕隔間AB膠批土 ${formatNumber(drywallPaintAreaSqm, 2)} m² ÷ ${formatNumber(puttyCov, 1)} m²/桶`,
+      );
+      materials.push({
+        aggregationKey: '油漆輔材|AB膠批土 (20kg)|20kg/桶|桶',
+        category: '油漆輔材',
+        name: 'AB膠批土 (20kg)',
+        spec: '20kg/桶',
+        rawQty: rawAbPutty,
+        displayQty: roundByStrategy(rawAbPutty, 'ceil_int'),
+        unit: '桶',
+        rounding: 'ceil_int',
+        formulaNote: `輕隔間AB膠批土 ${formatNumber(drywallPaintAreaSqm, 2)} m² ÷ ${formatNumber(puttyCov, 1)} m²/桶`,
       });
     }
 

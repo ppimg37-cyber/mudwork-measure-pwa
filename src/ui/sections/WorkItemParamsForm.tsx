@@ -1710,7 +1710,7 @@ export function WorkItemParamsForm({
                 <div className="muted" style={{ fontSize: 13 }}>
                   目前選取：<strong>{autoRcCount} 面 RC 牆</strong>＋
                   <strong>{autoDrywallCount} 面輕隔間牆</strong>
-                  （RC 牆算打底／粉光／防水，輕隔間牆算 AB 膠，油漆與批土自動合計）
+                  （RC 牆算打底／粉光／防水／RC批土，輕隔間牆分開算 AB膠批土，油漆合計）
                 </div>
               )}
             </div>
@@ -1812,32 +1812,14 @@ export function WorkItemParamsForm({
               )}
 
               {showDrywallControls && hasPaint && (
-                <>
-                  <label className="checkbox-row">
-                    <input
-                      type="checkbox"
-                      checked={p.includeAbGlue}
-                      onChange={(e) => update({ includeAbGlue: e.target.checked })}
-                    />
-                    <span>AB 膠（輕隔間專用，每 {p.abGlueJointSpacingCm} cm 一條立縫）</span>
-                  </label>
-                  {p.includeAbGlue && (
-                    <div className="grid-2" style={{ paddingLeft: 20 }}>
-                      <NumericInput
-                        label="立縫間距"
-                        value={p.abGlueJointSpacingCm}
-                        unitLabel="cm"
-                        onChange={(v) => update({ abGlueJointSpacingCm: v })}
-                      />
-                      <NumericInput
-                        label="AB 膠每組可施作長度"
-                        value={p.abGlueCoverageMPerSet}
-                        unitLabel="m/組"
-                        onChange={(v) => update({ abGlueCoverageMPerSet: v })}
-                      />
-                    </div>
-                  )}
-                </>
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={p.includeAbGlue}
+                    onChange={(e) => update({ includeAbGlue: e.target.checked })}
+                  />
+                  <span>AB膠批土 (20kg 桶・輕隔間專用，依批土面積算式與 RC 批土分開計算)</span>
+                </label>
               )}
 
               {showRcControls && (
@@ -1916,14 +1898,16 @@ export function WorkItemParamsForm({
 
               {hasPaint && (
                 <>
-                  <label className="checkbox-row">
-                    <input
-                      type="checkbox"
-                      checked={p.includePutty}
-                      onChange={(e) => update({ includePutty: e.target.checked })}
-                    />
-                    <span>批土 (20kg 桶)</span>
-                  </label>
+                  {showRcControls && (
+                    <label className="checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={p.includePutty}
+                        onChange={(e) => update({ includePutty: e.target.checked })}
+                      />
+                      <span>RC 批土 (20kg 桶)</span>
+                    </label>
+                  )}
                   <label className="checkbox-row">
                     <input
                       type="checkbox"

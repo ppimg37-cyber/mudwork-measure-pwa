@@ -645,7 +645,7 @@ describe('five masonry calculators', () => {
     );
     expect(rcFullPlasterRes.volumeM3).toBeCloseTo(14.4 * 0.015 * 1.05, 5);
 
-    // 2. Drywall paint_full: AB glue 1 vertical joint per 120cm -> 4.8/1.2 = 4 joints * 2.6m = 10.4m seam length
+    // 2. Drywall paint_full: AB膠批土 calculated by putty area formula (4.8 * 2.6 = 12.48 m2 / 25)
     const drywallItem: WorkItem = {
       id: 'wi-wf-drywall',
       type: 'wall_finish',
@@ -657,18 +657,16 @@ describe('five masonry calculators', () => {
         includePlaster: false,
         includeSkimCoat: false,
         includeAbGlue: true,
-        abGlueJointSpacingCm: 120,
-        abGlueCoverageMPerSet: 30,
-        abGlueWasteRate: 0.05,
         includePutty: true,
         includePaint: true,
         includeTile: false,
       },
     };
     const dryRes = calculateWorkItem(room, drywallItem, 'cm');
-    const abMat = dryRes.materials.find((m) => m.name.includes('AB膠'));
-    expect(abMat?.rawQty).toBeCloseTo((10.4 * 1.05) / 30, 5);
-    expect(abMat?.displayQty).toBe(1);
+    const abPuttyMat = dryRes.materials.find((m) => m.name === 'AB膠批土 (20kg)');
+    expect(abPuttyMat?.rawQty).toBeCloseTo(12.48 / 25, 4);
+    expect(abPuttyMat?.displayQty).toBe(1);
+    expect(dryRes.materials.some((m) => m.name === '批土 (20kg)')).toBe(false);
     expect(dryRes.materials.some((m) => m.name === '水泥 (50kg)')).toBe(false);
   });
 
@@ -888,16 +886,16 @@ describe('five masonry calculators', () => {
       'cm',
     );
 
-    // Total paint/putty area = 27.5 + 9 = 36.5 m2
+    // Total paint area = 27.5 + 9 = 36.5 m2
     expect(res.netAreaSqm).toBeCloseTo(36.5, 4);
     expect(res.title).toContain('RC＋輕隔間');
     // RC plaster only on 27.5 m2 (NOT 36.5 m2!)
     expect(res.volumeM3).toBeCloseTo(27.5 * 0.015 * 1.05, 5);
-    // Drywall AB glue only on w4 (7.5m * 1.05 / 30)
-    const abMat = res.materials.find((m) => m.name.includes('AB膠'));
-    expect(abMat?.rawQty).toBeCloseTo((7.5 * 1.05) / 30, 5);
-    // Putty covers all 36.5 m2
-    const puttyMat = res.materials.find((m) => m.name.includes('批土'));
-    expect(puttyMat?.rawQty).toBeCloseTo(36.5 / 25, 4);
+    // Drywall AB膠批土 only on w4 (9 m2 / 25)
+    const abPuttyMat = res.materials.find((m) => m.name === 'AB膠批土 (20kg)');
+    expect(abPuttyMat?.rawQty).toBeCloseTo(9 / 25, 4);
+    // RC 批土 only on RC walls (27.5 m2 / 25), separated from drywall AB膠批土
+    const rcPuttyMat = res.materials.find((m) => m.name === '批土 (20kg)');
+    expect(rcPuttyMat?.rawQty).toBeCloseTo(27.5 / 25, 4);
   });
 });

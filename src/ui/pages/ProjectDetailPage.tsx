@@ -85,7 +85,7 @@ const WORK_ITEM_CATEGORIES: {
         wallStructure: 'rc',
       },
       {
-        label: '＋輕隔間牆面油漆（AB膠＋批土＋漆）',
+        label: '＋輕隔間牆面油漆（AB膠批土＋漆）',
         type: 'wall_finish',
         wallFinishMode: 'paint_full',
         wallStructure: 'drywall',
